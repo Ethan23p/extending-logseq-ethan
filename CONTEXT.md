@@ -158,10 +158,16 @@ The set of subcommands the wrapper will handle at all. Anything absent is
 refused, including anything it cannot fully parse. Refusing is the default;
 handling is the exception.
 
+**Allow set / Deny set**:
+The node ids each policy selects, including inherited membership down the
+parent hierarchy. Neither is the answer on its own — see scope set.
+
 **Scope set**:
-The db/ids satisfying allow-and-not-deny, computed once per wrapper invocation.
-The single source of truth for that invocation, used twice — see scope
-predicate and redaction.
+`allow set − deny set`, resolved by precedence (explicit beats inherited),
+computed once per wrapper invocation. The single source of truth for that
+invocation, used twice — as scope predicate and as redactor.
+_The whole system in one line: compute this set, then include and exclude by
+it._
 
 **Redaction**:
 Walking a result and dropping every node whose db/id is absent from the scope
@@ -180,6 +186,7 @@ removed — never which. Deliberately not invisible: without it an agent reads a
 empty result as "this does not exist" and asserts that to Ethan.
 
 **Workspace root**:
-The single node under which all agent writes must land. Logseq DB has no
-namespaces — verified: zero page names contain `/` — so this is one page or
-tag, not a path prefix.
+The single node under which all agent writes must land: the tag `Claude's
+Workspace` (db/id 182). Logseq DB has no namespaces — verified: zero page names
+contain `/` — so membership is `:block/tags` plus descent, never a path prefix
+on a name.

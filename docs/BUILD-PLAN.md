@@ -18,28 +18,38 @@ memory of the conversation that produced it.
 
 `CLAUDE.md` in the repo root carries hard-won CLI facts. Trust it over memory.
 
-## BLOCKING — do not build the deny policy until Ethan answers
+## Policy — resolved, do not re-derive
 
-Two questions were asked and never resolved. The allow side can be built
-without them; the deny side cannot.
+Both previously-blocking questions were answered by Ethan on 2026-08-23. The
+full semantics live in [ADR-0004](adr/0004-exposure-policy-semantics.md); read
+it before writing the scope-set query. Summary:
 
-1. **Allow/deny collision on the ancestor chain.** A scope includes the seed's
-   *ancestors*. If a seed's ancestor is denied (`#private`, or the
-   `Mental Health Diary` page), does deny kill the whole seed, or only redact
-   that one ancestor from the context chain, leaving the seed exposed but
-   orphaned?
+Precedence, first match wins — **explicit beats inherited**:
 
-2. **What "associated with `Mental Health Diary`" means.** It is a **page**
-   (db/id 2238), not a tag, so there is no single mechanism. Three candidate
-   readings, with live counts:
-   - nodes *on* the page — 55
-   - nodes *referencing* it — 37
-   - descendants of those referencing nodes — uncounted; references are not
-     inherited downward, so this needs the same recursive treatment as the
-     allow rule
+1. Explicitly denied (tagged `#private`; is `Mental Health Diary` 2238; or
+   references it) → withheld
+2. Explicitly allowed (tagged `#creative` or a tag extending it) → exposed
+3. Denied ancestor → withheld
+4. Allowed ancestor → exposed
+5. Otherwise → withheld
 
-Ask. Do not pick a default — guessing wrong here is the failure mode the whole
-project exists to prevent.
+Rules 3 and 4 can both fire; 3 wins (chosen fail-closed, not specified by
+Ethan — flag it if it bites).
+
+Ancestor context is emitted for an exposed node **unless any ancestor is
+denied**, in which case the node is returned orphaned and the wrapper says so.
+
+Expected magnitudes, measured live — use these as regression checks:
+
+| Set | Count |
+|---|---|
+| `#private` + descendants | 251 |
+| `Mental Health Diary`, all four parts | 449 |
+| Combined deny set | 523 |
+| `Mental Health Diary`, parts 1–3 only (**wrong**) | 93 |
+
+If the deny set comes out near 93 rather than 449, the recursive step over
+referring nodes' descendants is missing and 356 diary nodes are exposed.
 
 ## Environment
 
@@ -49,6 +59,8 @@ project exists to prevent.
   `C:/Users/Ethan/AppData/Local/Microsoft/WindowsApps/logseq.cmd`. **Both paths
   must be denied**, not just the first.
 - Node v22.19.0 available.
+- Workspace root for writes: the tag **`Claude's Workspace`**, db/id 182
+  (formerly a page, converted to a tag by Ethan on 2026-08-23).
 - Scale: 49,646 nodes, 1,948 pages.
 
 ## Verified technical facts you will need
@@ -99,10 +111,10 @@ logseq query --graph Logseq-DB-Aurelius --timeout-ms 180000 \
 
 Each step ends with something checkable. Do not proceed past a failing check.
 
-1. **Scope-set query.** One function: graph name in, set of db/ids out.
-   Allow-side only for now (deny is blocked above). Check: the set contains
-   57452 and its descendants, and not 57453 (`# Tasks`, an untagged sibling on
-   the same journal page).
+1. **Scope-set query.** One function: graph name in, set of db/ids out,
+   implementing the full precedence in ADR-0004. Checks: the set contains 57452
+   and its descendants; it excludes 57453 (`# Tasks`, an untagged sibling on the
+   same journal page); and the deny set it subtracts totals 523, not 93.
 
 2. **Redactor.** Walk an arbitrary parsed CLI result, drop any node whose
    `:db/id` is not in the scope set, and resolve link nodes to their target's

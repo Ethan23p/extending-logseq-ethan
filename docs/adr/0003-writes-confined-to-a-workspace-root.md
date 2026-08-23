@@ -30,5 +30,8 @@ graph contain `/`. So the workspace root is a single page or tag, and
 containment is the parent hierarchy — not a path prefix on a name. Any design
 that reasons about `Claude/Something` is wrong about the data model.
 
-`Claude-Collaboration-Sandbox` (db/id 182) already exists and is the obvious
-candidate root; the choice is not yet made.
+**The root is the tag `Claude's Workspace`, db/id 182.** Ethan converted the
+existing `Claude-Collaboration-Sandbox` page into a tag on 2026-08-23; verified
+carrying `:block/tags [Tag]`. Being a tag rather than a page matters: membership
+is `:block/tags`, so a write is legal if its target is tagged `Claude's
+Workspace` or descends from something that is.
