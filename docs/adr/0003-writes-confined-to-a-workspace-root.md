@@ -1,0 +1,34 @@
+---
+status: accepted
+---
+
+# Agent writes are confined to a single workspace root
+
+Claude may only create or modify nodes beneath one designated **workspace
+root**. Everything else in the graph is read-only to agents. Ethan's reason is
+not primarily safety: he wants every node outside that root to have been placed
+by his own keystrokes, and expects to keep that discipline rather than relax it.
+
+Anything Claude produces that belongs elsewhere gets pulled into the sidebar and
+moved by hand — a deliberate manual step, not a limitation to be engineered
+away.
+
+## Why this is a separate, simpler mechanism
+
+Write limiting is **call-level**: "does this write target something under the
+workspace root?" is answerable from the arguments alone, before the call, with
+no result filtering. Read scoping needs the whole scope-set-and-redaction
+apparatus of [ADR-0002](0002-scoped-cli-wrapper.md); this needs none of it.
+
+Keep the two mechanisms separate. Entangling them would drag write checks into
+the read path's complexity for no benefit.
+
+## Consequences
+
+**There are no namespaces in Logseq DB.** Verified: zero page names in the
+graph contain `/`. So the workspace root is a single page or tag, and
+containment is the parent hierarchy — not a path prefix on a name. Any design
+that reasons about `Claude/Something` is wrong about the data model.
+
+`Claude-Collaboration-Sandbox` (db/id 182) already exists and is the obvious
+candidate root; the choice is not yet made.

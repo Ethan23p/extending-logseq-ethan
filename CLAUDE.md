@@ -2,6 +2,12 @@
 
 Workspace for building Logseq extensions against the local DB graph.
 
+## Current work
+
+Partitioning the graph so agents read only creative content. Start at
+[docs/BUILD-PLAN.md](docs/BUILD-PLAN.md); vocabulary in
+[CONTEXT.md](CONTEXT.md); decisions in [docs/adr/](docs/adr/).
+
 ## Graph
 
 As of 2026-08-19, `logseq graph list` showed `Logseq-DB-Aurelius` as the
@@ -41,3 +47,38 @@ taking it on faith.
    the relevant env vars before assuming a code bug — and debug by printing
    the whole SDK message stream, not just the exit code, since that's where
    this failure actually showed up last time.
+
+4. **Recursive `parent` queries blow the default 10s timeout on a real graph.**
+   A `(parent ?a ?b)` join over ~50k nodes needs `--timeout-ms 180000`. The
+   failure is a bare `Failure(request timeout)` that reads like a broken query
+   rather than a slow one.
+   *Verify:* re-run the same query with a long timeout before debugging its
+   logic. Related: `server-start-failed: db-worker-node failed to publish
+   health` is transient — wait a few seconds and retry, do not go hunting.
+
+5. **`:db/id` cannot appear as an attribute in a `:where` clause.** `[?p :db/id
+   2238]` is rejected outright. Bind entity ids through `:in` and `--inputs`
+   instead: `--query '[... :in $ ?p :where [?p :block/title]]' --inputs
+   '[2238]'`.
+   *Verify:* the CLI says so explicitly in the error, which is easy to miss
+   while assuming the query shape is wrong.
+
+6. **A correctly scoped `:where` clause does not bound what `pull` returns.**
+   Reverse-pulls (`:block/_page`, `:block/_parent`) walk outward from a scoped
+   node into everything around it. Any filtering design that constrains only
+   `:where` is unsound.
+   *Verify:* `[:find (pull ?p [:db/id {:block/_page [:db/id :block/title]}])
+   :where (tags ?b ["creative"]) [?b :block/page ?p]]` — it returns untagged
+   siblings.
+
+7. **`logseq skill show` describes the CLI, and the CLI does not know the
+   Electron API server exists.** Reading the self-docs thoroughly will not
+   reveal `127.0.0.1:12315`, its `/api` and `/mcp` routes, or its bearer-token
+   auth. There are three independent agent-facing doors, not one.
+   *Verify:* `src/electron/electron/server.cljs` in the Logseq source, and the
+   "API" menu in the desktop app. See docs/research/tag-scoped-graph-access.md §7.
+
+8. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
+   calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
+   must cover both.
+   *Verify:* `cat /c/Users/Ethan/bin/logseq`.
