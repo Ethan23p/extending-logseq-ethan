@@ -83,8 +83,9 @@ scoping comes from *where the setting lives*, not from the mechanism.
    Claude's session fails rather than quietly going direct. The right failure
    direction, and free, but an uptime dependency. It needs an error message that
    says "the scoping proxy is not running" rather than looking like Logseq is
-   broken. **How the proxy's lifecycle is managed is still open** — a
-   `SessionStart` hook is the obvious candidate.
+   broken. Lifecycle is settled in
+   [ADR-0005](0005-proxy-lifecycle.md): a `PreToolUse` hook starts it on demand
+   and it exits when idle.
 2. **The proxy must discover the real base URL itself**, per the port table
    above, replicating what the CLI would have done.
 3. **It filters JSON-RPC payloads, not subcommands.** It sees

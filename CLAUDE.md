@@ -90,7 +90,19 @@ taking it on faith.
    *Verify:* `logseq server list` — it prints the db-worker's current port.
    Observed 58944 on 2026-08-23 and 62041 on 2026-08-25, same graph, same app.
 
-8. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
+8. **Parallel CLI use is safe but not faster.** Four concurrent recursive
+   queries returned identical correct results with no errors; they took 7.8s
+   against 2.6s for one, because the db-worker is single-threaded and reads
+   queue rather than overlap. Only `write-methods` take a file lock.
+   *Verify:* run the same query four times with `&` and `wait`; all four should
+   return the same count. If one fails, something changed in the worker.
+
+9. **Graph counts drift fast enough to break exact regression checks.** Every
+   deny-set figure moved within two days of ordinary journaling (523 → 565).
+   *Verify:* re-measure before trusting any count in the docs; prefer ratio
+   checks (parts 1–3 vs all four differ ~5×) over absolute numbers.
+
+10. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
    calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
    must cover both.
    *Verify:* `cat /c/Users/Ethan/bin/logseq`.

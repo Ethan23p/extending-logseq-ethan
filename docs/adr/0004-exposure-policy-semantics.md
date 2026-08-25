@@ -65,16 +65,34 @@ all four of which Ethan specified:
 3. nodes referencing it
 4. descendants of those referencing nodes
 
-Part 4 is not optional. Measured on the live graph: parts 1–3 come to 93 nodes,
-all four come to **449**. References are not inherited downward, so omitting the
-recursive step would leave **356 diary nodes exposed** — they live in journals
+Part 4 is not optional. Measured on the live graph: parts 1–3 come to 94 nodes,
+all four come to **491**. References are not inherited downward, so omitting the
+recursive step would leave **397 diary nodes exposed** — they live in journals
 as descendants of blocks that link to the hub page, which is exactly how Ethan
 uses it.
 
-Measured deny sets, usable as regression checks: `#private` + descendants =
-251; `Mental Health Diary` = 449; combined = **523** (overlap 177). A deny set
-coming out near 93 means the recursive step over referring nodes' descendants
-is missing.
+### These counts drift — use the ratio, not the number
+
+| Set | 2026-08-23 | 2026-08-25 |
+|---|---|---|
+| `#private` + descendants | 251 | 293 |
+| `Mental Health Diary`, all four parts | 449 | 491 |
+| Combined deny set | 523 | 565 |
+| `Mental Health Diary`, parts 1–3 only (**wrong**) | 93 | 94 |
+| Graph size (nodes) | 49,646 | 50,184 |
+
+Two days of ordinary journaling moved every figure. An earlier revision of this
+ADR quoted the 2026-08-23 column as exact regression checks, which would fail
+spuriously within a week.
+
+**The durable check is the ratio, not the count.** Parts 1–3 versus all four
+differ roughly **five-fold** — 94 against 491 — because most diary content lives
+as descendants of referring blocks rather than as direct references. A deny set
+in the low hundreds when it should be in the high hundreds means the recursive
+step over referring nodes' descendants is missing. That signal survives drift;
+`523` does not.
+
+The allow set, for scale: **142** nodes on 2026-08-25.
 
 ## Consequence: linked references only
 

@@ -18,7 +18,7 @@ decisions that are only meaningful if the answer here is yes.
 3. [research/tag-scoped-graph-access.md](research/tag-scoped-graph-access.md) —
    the primary-source investigation. §7 corrects §1.3; read §7 before trusting
    anything earlier about MCP or the HTTP API.
-4. The ADRs, in numeric order. All four are accepted as of 2026-08-25.
+4. The ADRs, in numeric order. All five are accepted as of 2026-08-25.
 
 `CLAUDE.md` in the repo root carries hard-won CLI facts. Trust it over memory.
 
@@ -78,11 +78,11 @@ var addresses the db-worker-node server, whose port is assigned per session:
 58944 when research §1.3 was captured, 62041 on 2026-08-25. The proxy must
 discover it. See the table in ADR-0002.
 
-Still open, but not blocking: **how the proxy's lifecycle is managed.** It has
-to be running, since `ensure_server` short-circuits on the env var and will not
-fall back to discovery. A `SessionStart` hook is the obvious candidate. Note
-that an MCP server is *not* the answer here — MCP is a door Claude talks to
-directly, so it would sit alongside the CLI rather than behind it.
+Lifecycle is settled too: a `PreToolUse` hook starts the proxy on demand and it
+exits when idle, so nothing runs permanently and nothing needs managing. See
+[ADR-0005](adr/0005-proxy-lifecycle.md), which also carries the measured
+cold-start budget (~5 s, essentially all of it the scope queries) and the
+verification that parallel CLI use is safe.
 
 ### 3. Half the read surface does not accept a query
 
@@ -166,7 +166,8 @@ doubt.
 - Node v22.19.0 available.
 - Workspace root for writes: the tag **`Claude's Workspace`**, db/id 182
   (formerly a page, converted to a tag by Ethan on 2026-08-23).
-- Scale: 49,646 nodes, 1,948 pages.
+- Scale: 50,184 nodes, 1,957 pages (2026-08-25). Grows daily — see the
+  drift table in [ADR-0004](adr/0004-exposure-policy-semantics.md).
 
 ## Gotchas that cost time
 
