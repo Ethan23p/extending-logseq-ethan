@@ -102,7 +102,22 @@ taking it on faith.
    *Verify:* re-measure before trusting any count in the docs; prefer ratio
    checks (parts 1–3 vs all four differ ~5×) over absolute numbers.
 
-10. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
+10. **Recursive `parent` rules are ~10x slower than doing the closure yourself.**
+    Pulling all 48,187 `:block/parent` edges flat takes 0.26s of query time and
+    653KB; the transitive closure over them runs in 64ms of JS. The equivalent
+    recursive-rule queries take ~2.6s each. Results were identical (allow 142,
+    deny 565).
+    *Verify:* `[:find ?c ?p :where [?c :block/parent ?p]]` against the recursive
+    version, and compare both counts — they must match, or Logseq's rule
+    semantics have changed.
+
+11. **`revision` in `logseq server list` is the app build, not the data.**
+    `b09316a` is a commit in the Logseq source tree dated 2026-07-12. Useless
+    for cache invalidation; use `[:find (max ?t) :where [?b :block/updated-at ?t]]`
+    instead, comparing for **inequality** since a deletion can lower the max.
+    *Verify:* `git cat-file -t <revision>` in the logseq-source repo.
+
+12. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
    calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
    must cover both.
    *Verify:* `cat /c/Users/Ethan/bin/logseq`.

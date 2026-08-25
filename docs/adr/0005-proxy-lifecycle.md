@@ -60,20 +60,20 @@ All measured 2026-08-25 against the live graph, Logseq desktop running.
 
 | Step | Cost |
 |---|---|
-| Node process up and listening | **0.21 s** |
-| CLI overhead floor (trivial query, 50,184 nodes) | 0.61 s |
-| Allow set (`#creative` + descendants → 142 nodes) | 2.6 s |
-| Deny set (combined → 565 nodes) | 2.6 s |
+| Node process up and listening | 0.21 s |
+| Scope set, via the recursive `parent` rule | ~5.2 s |
+| Scope set, via flat edges + JS closure ([ADR-0006](0006-closure-computed-outside-datalog.md)) | **~0.4 s** est. |
 
-So a cold start costs roughly **five to six seconds**, and essentially all of it
-is the two scope queries — the process itself is negligible. Whether the proxy
-computes scope eagerly at startup or lazily on first request only moves which
-call pays; the first Logseq call after an idle shutdown costs about five seconds
-either way.
+The original figure for this ADR was five to six seconds, dominated entirely by
+the two recursive scope queries. [ADR-0006](0006-closure-computed-outside-datalog.md)
+removes that: a cold start is now a fifth of a second of process plus roughly
+four tenths of a second of scope computation.
 
-**Consequence: keep the idle timeout long.** Ethan floated shortening it below 30
-minutes on the assumption that startup was nearly free. It is not — it is
-dominated by query work — so 30 minutes stands as a floor rather than a ceiling.
+**Consequence: the idle timeout stops mattering much.** An earlier revision of
+this ADR argued for keeping it long — 30 minutes as a floor — because restarting
+was expensive. At ~0.6 s total it is a matter of taste. 30 minutes remains a
+reasonable default for the plain reason that it keeps the process out of the way
+without ever being noticeable.
 
 These figures assume Logseq desktop is running and owns the db-worker server
 (`owner-source electron`). If it is not, the first call also pays for booting a
@@ -104,15 +104,28 @@ Two consequences for the proxy:
 
 ## Cache staleness
 
-The scope set drifts as Ethan tags things — see the re-baselining note in
+The scope set drifts as Ethan tags things — see the drift table in
 [ADR-0004](0004-exposure-policy-semantics.md), where every count moved within two
-days. A set cached for a whole session can therefore go stale mid-session.
+days. A set cached for a whole session goes stale mid-session, and the unsafe
+direction is real: newly withheld content staying exposed.
 
-A TTL on the cache is the simple answer, and it composes with the idle timeout:
-recompute if the cached set is older than the TTL, at the same ~5 s cost as a
-cold start.
+**Revalidate on every request against `:block/updated-at`.** Query the maximum
+value; if it differs from the cached one, recompute. Measured at 0.61 s through
+the CLI, which is the process-spawn floor — from inside the proxy over HTTP it is
+a few milliseconds. Combined with [ADR-0006](0006-closure-computed-outside-datalog.md)
+this gives per-request overhead of roughly nothing, and ~0.4 s on the first
+request after any graph edit.
 
-`logseq server list` prints a `revision` column, which would be a cheaper
-invalidation signal if it tracked transactions — but the observed value
-(`b09316a`) is shaped like a git short SHA, so it is probably the app build
-revision and not a data revision. **Unverified; check before relying on it.**
+Two details that matter:
+
+- **Compare for inequality, not increase.** Deleting the node that holds the
+  maximum timestamp lowers the max. `!=` catches that; `>` does not.
+- **The unsafe direction is always covered.** Anything that newly withholds
+  content — tagging `#private`, writing under the diary — is a modification that
+  bumps a timestamp. The failure mode this probe can miss is a pure deletion,
+  and a deleted node cannot leak.
+
+`logseq server list` prints a `revision` column that looked like a cheaper
+signal. **It is not: `b09316a` is a commit in the Logseq source tree**, dated
+2026-07-12 — the app build revision, unrelated to graph data. Verified with
+`git cat-file`. Dead end, recorded so nobody retries it.

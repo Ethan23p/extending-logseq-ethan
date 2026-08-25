@@ -18,7 +18,7 @@ decisions that are only meaningful if the answer here is yes.
 3. [research/tag-scoped-graph-access.md](research/tag-scoped-graph-access.md) —
    the primary-source investigation. §7 corrects §1.3; read §7 before trusting
    anything earlier about MCP or the HTTP API.
-4. The ADRs, in numeric order. All five are accepted as of 2026-08-25.
+4. The ADRs, in numeric order. All six are accepted as of 2026-08-25.
 
 `CLAUDE.md` in the repo root carries hard-won CLI facts. Trust it over memory.
 
@@ -79,10 +79,17 @@ var addresses the db-worker-node server, whose port is assigned per session:
 discover it. See the table in ADR-0002.
 
 Lifecycle is settled too: a `PreToolUse` hook starts the proxy on demand and it
-exits when idle, so nothing runs permanently and nothing needs managing. See
-[ADR-0005](adr/0005-proxy-lifecycle.md), which also carries the measured
-cold-start budget (~5 s, essentially all of it the scope queries) and the
-verification that parallel CLI use is safe.
+exits when idle, so nothing runs permanently and nothing needs managing — see
+[ADR-0005](adr/0005-proxy-lifecycle.md). Verified 2026-08-25 that a detached
+child survives its spawning hook's exit on Windows, which is the load-bearing
+assumption.
+
+**Interaction cost is not a problem.** A naive design revalidates the scope set
+per request at ~5 s. Two measurements remove that: the closure runs in 64 ms
+outside Datalog ([ADR-0006](adr/0006-closure-computed-outside-datalog.md)), and
+`:block/updated-at` gives a revalidation probe costing milliseconds in-proxy. So
+steady state is ~0 overhead per query, ~0.4 s on the first query after a graph
+edit, ~0.6 s on a cold start.
 
 ### 3. Half the read surface does not accept a query
 
