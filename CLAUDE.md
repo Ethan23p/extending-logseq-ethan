@@ -83,6 +83,13 @@ taking it on faith.
    *Verify:* `src/electron/electron/server.cljs` in the Logseq source, and the
    "API" menu in the desktop app. See docs/research/tag-scoped-graph-access.md §7.
 
+   **Corollary — two servers, two ports, easily conflated.** The API menu's
+   `12315` is the Electron server (default from `server.cljs:21`, settable via
+   `:server/port`). The CLI talks to the db-worker-node server on a *per-session*
+   port. `LOGSEQ_CLI_BASE_URL` addresses the latter.
+   *Verify:* `logseq server list` — it prints the db-worker's current port.
+   Observed 58944 on 2026-08-23 and 62041 on 2026-08-25, same graph, same app.
+
 8. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
    calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
    must cover both.

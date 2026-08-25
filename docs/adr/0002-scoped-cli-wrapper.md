@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Agent reads are scoped by interposing on the Logseq CLI
@@ -10,9 +10,9 @@ his personal content. Of the three agent-facing doors (see
 one: something sits between Claude's `logseq` invocation and the real binary,
 computes what is in scope, and filters the result before returning it.
 
-**Status is `proposed`, not accepted.** *That* we interpose on the CLI is
-settled. *How* is an open fork — see "Where the interposition goes" below, and
-[VIABILITY.md §2](../VIABILITY.md).
+The mechanism is **`LOGSEQ_CLI_BASE_URL` pointed at a local filtering proxy**,
+chosen by Ethan on 2026-08-25. The rejected alternatives are kept below because
+an earlier revision of this ADR chose differently.
 
 ## Why the CLI and not the HTTP API
 
@@ -33,69 +33,73 @@ The missing auth on that door is a security property, and security is
 deliberately deferred here ([VIABILITY.md](../VIABILITY.md)). It does not
 affect this choice.
 
-## Where the interposition goes — open
+## Which server the proxy stands in front of
 
-Two mechanisms survive. Both are ordinary uses of a documented facility, which
-is the bar Ethan set; neither requires rewriting shell text.
+**Not the one in the app's API menu.** Logseq runs two independent HTTP
+listeners inside the same Electron process, and conflating them would point the
+proxy at the wrong door:
 
-**`LOGSEQ_CLI_BASE_URL` → filtering proxy.** The CLI reads this env var into
-`config.base_url` (`cli/lib/cli_config.ml:307`) and `Server_runtime.ensure_server`
-**short-circuits on it**, skipping discovery entirely. Point it at a local proxy
-that filters `/v1/invoke` traffic. Verified working — a proxy was built and a
-query run through it.
+| | Electron API server | db-worker-node |
+|---|---|---|
+| URL | `http://127.0.0.1:12315`, plus `/mcp` | `http://127.0.0.1:<ephemeral>` |
+| Port | default **12315**, settable via `:server/port` (`src/electron/electron/server.cljs:21`) | assigned per session |
+| Auth | bearer token | **none** |
+| Protocol | `logseq.<ns>.<method>` over `/api`; MCP over `/mcp` | `thread-api/*` over `/v1/invoke` |
+| Used by | the API menu, MCP clients | **the `logseq` CLI** |
 
-**`PATH` shim.** A wrapper named `logseq`, placed earlier on `PATH` than the
-real binary. The shell resolves the name, so pipes, `$(…)`, subshells and
-`xargs` all work with no shell parsing anywhere.
+`LOGSEQ_CLI_BASE_URL` addresses the **second** one. Its port really does move:
+research §1.3 captured 58944, and `logseq server list` on 2026-08-25 reported
+**62041** for the same graph and the same app. That is why the proxy must do its
+own discovery — the stable 12315 in the API menu belongs to a server the CLI
+does not know exists (see `CLAUDE.md`, hard-won fact 7).
 
-### Both are scoped the same way
+## Why `LOGSEQ_CLI_BASE_URL`
 
-Neither mechanism is machine-wide unless you make it so. Set either through the
-`env` key in `.claude/settings.json` and it applies to processes Claude Code
-spawns and nothing else; Ethan's own terminal keeps discovering the real server
-normally. The scoping comes from *where the setting lives*, not from which
-mechanism is chosen.
+The CLI reads it into `config.base_url` (`cli/lib/cli_config.ml:307`) and
+`Server_runtime.ensure_server` **short-circuits on it**, skipping discovery
+entirely. Verified working — a proxy was built and a query run through it.
 
-Where they genuinely differ is what happens to an absolute-path call **inside**
-Claude's session. `/c/Users/Ethan/bin/logseq query …` skips the `PATH` shim
-entirely, because `PATH` only governs name resolution. It does **not** skip the
-proxy: the env var travels with the process environment, so the real binary
-reads it too and dials the proxy anyway. That is a real advantage for the
-proxy, and it is the reason the deferred `PreToolUse` absolute-path deny exists
-only in the shim's version of this design.
+It is the intended extension point rather than a clever reuse of one, and it
+beats the runner-up (a `PATH` shim named `logseq`, placed ahead of the real
+binary) on two counts:
 
-### The trade
+- **It catches absolute-path calls.** `/c/Users/Ethan/bin/logseq query …` walks
+  straight past a `PATH` shim, since `PATH` governs only name resolution. The
+  env var rides in the process environment, so the real binary reads it and
+  dials the proxy anyway. This is why the shim's version of this design needed a
+  `PreToolUse` deny on absolute paths and this one does not.
+- **Nothing is renamed.** The CLI's own self-documentation stays literally
+  correct and Claude needs to know nothing.
 
-The proxy filters JSON-RPC payloads, so it must understand `thread-api` method
-shapes; the shim reads the user's actual intent — `query` vs `show` vs
-`graph export` — because it sees subcommands and flags. Against that, winning
-by name resolution is the more surprising arrangement for someone to walk into
-cold.
+Neither mechanism is machine-wide unless made so. Set through the `env` key in
+`.claude/settings.json`, it applies to processes Claude Code spawns and nothing
+else; Ethan's own terminal keeps discovering the real server normally. The
+scoping comes from *where the setting lives*, not from the mechanism.
 
-Two operational costs of the proxy, found while writing this up, both worth
-knowing before choosing:
+### Accepted costs
 
-1. **It has to be running.** Because `ensure_server` short-circuits on the env
-   var, there is no fallback to discovery — if the proxy is down, every Logseq
-   call in Claude's session fails rather than quietly going direct. That is the
-   right failure direction, and it is free, but it is an uptime dependency the
-   shim does not have.
-2. **It has to do its own discovery.** The desktop app owns the real server
-   (`owner-source electron`) and its port varies per session — 58944 in the
-   sample captured in research §1.3. The proxy must locate the real base URL to
-   forward to, replicating what the CLI would have done. The shim gets this
-   free by delegating to the real CLI.
-
-An earlier version of this ADR chose the shim and did not consider the proxy at
-all, on the reasoning that an agent can unset an env var. Under the
-cooperative-guardrail posture that objection carries no weight, and the
-comparison needs redoing. **Ethan decides this one.**
+1. **The proxy must be running.** Because `ensure_server` short-circuits, there
+   is no fallback to discovery — if the proxy is down, every Logseq call in
+   Claude's session fails rather than quietly going direct. The right failure
+   direction, and free, but an uptime dependency. It needs an error message that
+   says "the scoping proxy is not running" rather than looking like Logseq is
+   broken. **How the proxy's lifecycle is managed is still open** — a
+   `SessionStart` hook is the obvious candidate.
+2. **The proxy must discover the real base URL itself**, per the port table
+   above, replicating what the CLI would have done.
+3. **It filters JSON-RPC payloads, not subcommands.** It sees
+   `thread-api/q` with Transit args, not `logseq query --query …`. Since scope
+   is applied by redaction over node ids rather than by reading intent, this
+   costs less than it would have under a design driven by clause injection.
 
 ### Rejected outright
 
 - **Deny-and-redirect** (refuse `logseq`, tell Claude to use `logseq-claude`):
   costs a failed call every time and contradicts the CLI's own self-docs. The
-  opposite of path-of-least-resistance.
+  opposite of path-of-least-resistance. **This is also what a scoped MCP server
+  would amount to** — an MCP server is a door Claude talks to *directly*, so it
+  would sit alongside the CLI rather than behind it, leaving `logseq` in Bash
+  unfiltered unless the CLI were separately blocked.
 - **`PreToolUse` rewriting** of the command string via `updatedInput` (which
   does exist): requires textually rewriting shell. The token `logseq` appears
   inside `--query` values and quoted content. This is the string splicing Ethan

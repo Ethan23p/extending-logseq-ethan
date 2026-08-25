@@ -18,8 +18,7 @@ decisions that are only meaningful if the answer here is yes.
 3. [research/tag-scoped-graph-access.md](research/tag-scoped-graph-access.md) —
    the primary-source investigation. §7 corrects §1.3; read §7 before trusting
    anything earlier about MCP or the HTTP API.
-4. The ADRs, in numeric order. Note their `status` fields: two are `proposed`,
-   not accepted.
+4. The ADRs, in numeric order. All four are accepted as of 2026-08-25.
 
 `CLAUDE.md` in the repo root carries hard-won CLI facts. Trust it over memory.
 
@@ -38,7 +37,7 @@ So viability turns on four questions.
 | # | Question | Verdict |
 |---|---|---|
 | 1 | Can the allow policy be expressed against the graph at all? | **Yes** — verified, one query |
-| 2 | Is there a place to put the filter that isn't a hack? | **Probably** — two candidates, undecided |
+| 2 | Is there a place to put the filter that isn't a hack? | **Yes** — `LOGSEQ_CLI_BASE_URL`, decided |
 | 3 | Does filtering there cover what an agent would do? | **Yes, by redaction** — query clauses alone cannot |
 | 4 | Is the write rule achievable? | **Yes** — trivially |
 
@@ -63,22 +62,27 @@ logseq query --graph Logseq-DB-Aurelius --timeout-ms 180000 \
 
 Nothing needed to be invented for this. Logseq ships the recursive rule.
 
-### 2. Where the filter goes — the open architectural question
+### 2. Where the filter goes — settled
 
-Two candidates survive, and **this is Ethan's call, not an implementation
-detail**. Both are described in [ADR-0002](adr/0002-scoped-cli-wrapper.md),
-which is `proposed` rather than accepted precisely because of this fork:
+**`LOGSEQ_CLI_BASE_URL` pointed at a local filtering proxy.** Decided by Ethan
+on 2026-08-25; see [ADR-0002](adr/0002-scoped-cli-wrapper.md), now accepted.
+The CLI reads the env var and skips server discovery entirely, so the proxy
+sits on the one path every CLI read takes. It is the intended extension point,
+it catches absolute-path invocations that a `PATH` shim would miss, and nothing
+gets renamed.
 
-- **`LOGSEQ_CLI_BASE_URL` → filtering proxy.** A documented Logseq env var;
-  when set, the CLI skips server discovery and talks to whatever it names.
-  Verified working — a proxy was built and a query run through it. Nothing is
-  renamed and nothing about the CLI's behaviour changes.
-- **`PATH` shim.** A wrapper named `logseq`, placed ahead of the real binary.
-  The shell resolves the name, so pipes, `$(…)` and `xargs` all work.
+**Mind which server it fronts.** Logseq runs two HTTP listeners in the same
+Electron process. The one in the app's API menu — `127.0.0.1:12315`, plus
+`/mcp` — is **not** it; that is the token-gated Electron API server. The env
+var addresses the db-worker-node server, whose port is assigned per session:
+58944 when research §1.3 was captured, 62041 on 2026-08-25. The proxy must
+discover it. See the table in ADR-0002.
 
-The research doc ranked the proxy first; the earlier ADR chose the shim on a
-security argument (an agent can unset an env var) that no longer applies under
-the cooperative-guardrail posture. Re-open it.
+Still open, but not blocking: **how the proxy's lifecycle is managed.** It has
+to be running, since `ensure_server` short-circuits on the env var and will not
+fall back to discovery. A `SessionStart` hook is the obvious candidate. Note
+that an MCP server is *not* the answer here — MCP is a door Claude talks to
+directly, so it would sit alongside the CLI rather than behind it.
 
 ### 3. Half the read surface does not accept a query
 
