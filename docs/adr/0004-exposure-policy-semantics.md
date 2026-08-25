@@ -4,13 +4,13 @@ status: accepted
 
 # Exposure policy: explicit beats inherited
 
-The scope set is `(allow set) − (deny set)` over node ids, computed once per
-wrapper invocation and used twice — injected into the query, and as a redactor
-over results ([ADR-0002](0002-scoped-cli-wrapper.md)). This ADR fixes what
-those two sets are.
+Scope is `(allow set) − (deny set)` over node ids, computed once per invocation
+and used both as a query predicate and as a redactor
+([ADR-0002](0002-scoped-cli-wrapper.md)). This ADR fixes what those two sets
+are.
 
-Resolved 2026-08-23 by Ethan, settling the two questions
-`docs/BUILD-PLAN.md` previously recorded as blocking.
+Resolved 2026-08-23 by Ethan. The mechanism that consumes this policy is still
+being validated, but the policy itself is his call and is settled.
 
 ## Precedence
 
@@ -30,10 +30,15 @@ definition sweeps in *descendants* of denied nodes, while a `#creative` seed
 sitting inside a denied subtree is meant to stay exposed. Rule 2 outranking
 rule 3 is what makes both true.
 
+Rule 5 is the whole reason a deny policy stays small: an untagged node is
+withheld by omission, not by any rule. The deny policy exists only for content
+the *allow* policy would otherwise sweep up — personal material sitting
+underneath something tagged `#creative`.
+
 **Rules 3 and 4 can both fire — 3 wins.** An untagged node beneath both an
-allowed and a denied ancestor is withheld. This precedence was *not* specified
-by Ethan; it was chosen fail-closed and should be revisited if it proves wrong
-in practice.
+allowed and a denied ancestor is withheld. Ethan did not specify this case; it
+was chosen to match the default in rule 5 rather than to contradict it.
+**Open** — revisit if it proves wrong in practice.
 
 ## Ancestor context
 
@@ -45,8 +50,8 @@ Dropping the whole chain rather than just the denied link is deliberate: a
 partial chain invites reconstructing what was removed from what surrounds it,
 and the simpler rule is the one that can be checked at a glance.
 
-The wrapper reports the omission — "ancestor context withheld" — for the same
-reason it reports withheld counts at all ([ADR-0002](0002-scoped-cli-wrapper.md)).
+The omission is reported — "ancestor context withheld" — for the same reason
+withheld counts are reported at all ([ADR-0002](0002-scoped-cli-wrapper.md)).
 
 ## The deny set, precisely
 
@@ -66,8 +71,10 @@ recursive step would leave **356 diary nodes exposed** — they live in journals
 as descendants of blocks that link to the hub page, which is exactly how Ethan
 uses it.
 
-Measured deny sets: `#private` + descendants = 251; `Mental Health Diary` =
-449; combined = 523 (overlap 177).
+Measured deny sets, usable as regression checks: `#private` + descendants =
+251; `Mental Health Diary` = 449; combined = **523** (overlap 177). A deny set
+coming out near 93 means the recursive step over referring nodes' descendants
+is missing.
 
 ## Consequence: linked references only
 

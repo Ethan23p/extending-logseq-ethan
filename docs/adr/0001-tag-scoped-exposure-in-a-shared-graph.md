@@ -23,9 +23,12 @@ boundary is computed at read time from an allow policy and a deny policy.
 Logseq DB has no access-control layer of any kind — no ACLs in the schema, no
 hook in `cli.edn`, no filter in the db-worker. `thread-api/q` is a bare
 Datascript `d/q` over the whole database. So this decision commits us to
-building the boundary ourselves, outside Logseq, at the `/v1/invoke`
-chokepoint. See [tag-scoped-graph-access.md](../research/tag-scoped-graph-access.md).
+computing exposure ourselves, outside Logseq. *Where* that happens is
+[ADR-0002](0002-scoped-cli-wrapper.md), and is still open. See
+[tag-scoped-graph-access.md](../research/tag-scoped-graph-access.md).
 
-It also means the boundary is only ever as good as the tagging. A node nobody
-tagged is withheld, which is safe; a node wrongly tagged is exposed, which is
-not. The deny policy exists to bound that failure.
+It also means exposure is only ever as good as the tagging. A node nobody
+tagged is withheld, which is the safe direction; a node wrongly tagged is
+exposed, which is not. The deny policy
+([ADR-0004](0004-exposure-policy-semantics.md)) exists to bound that one
+failure — not as a general second layer.

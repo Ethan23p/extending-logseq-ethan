@@ -4,9 +4,14 @@ Workspace for building Logseq extensions against the local DB graph.
 
 ## Current work
 
-Partitioning the graph so agents read only creative content. Start at
-[docs/BUILD-PLAN.md](docs/BUILD-PLAN.md); vocabulary in
-[CONTEXT.md](CONTEXT.md); decisions in [docs/adr/](docs/adr/).
+Partitioning the graph so agents read only creative content. **Idea-validation
+stage — not a build.** Start at [docs/VIABILITY.md](docs/VIABILITY.md);
+vocabulary in [CONTEXT.md](CONTEXT.md); decisions in [docs/adr/](docs/adr/),
+two of which are `proposed` rather than accepted.
+
+Posture is *guardrail, not sandbox*: the target is that scoped access is the
+easiest path for a cooperating agent. Security hardening is deliberately
+deferred — do not design for an adversarial Claude.
 
 ## Graph
 

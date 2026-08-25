@@ -8,6 +8,13 @@ call below is a read (`query`, `list`, `search`, `server list`, `--help`).
 Legend: **[V]** = verified by running a command or reading the code cited.
 **[I]** = inferred from code I read but did not execute.
 
+This is a **record of evidence**, kept as written rather than revised as the
+design moved. For where the design currently stands, read
+[../VIABILITY.md](../VIABILITY.md). One note for a returning reader: §5 ranks a
+`LOGSEQ_CLI_BASE_URL` proxy first and downgrades it over a bypass an agent could
+perform deliberately. That objection carries no weight under the current
+guardrail-not-sandbox posture, so §5's ranking stands on its own terms again.
+
 ---
 
 ## TL;DR

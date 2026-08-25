@@ -8,6 +8,11 @@ storage vocabulary, so terms here are chosen for usefulness and revised when a
 better model turns up. Claims marked _(verified)_ were checked by query against
 the live graph or by reading the source; anything unmarked is a naming choice.
 
+Two layers live here. **Substrate** and **Edges** describe Logseq DB as it
+actually is — verified, and true whatever gets built on top. **Exposure** names
+the thing being designed, which is still being validated; those terms are the
+ones likely to change.
+
 ## Language
 
 ### Substrate
@@ -98,8 +103,9 @@ Logseq concept.
 
 ### Exposure
 
-These terms name the boundary being built. Settled as of 2026-08-23; see
-[ADR-0002](docs/adr/0002-scoped-cli-wrapper.md).
+These terms name the thing being designed. Unlike the two sections above, they
+are **provisional** — the design is at idea-validation stage, so expect them to
+move. See [docs/VIABILITY.md](docs/VIABILITY.md).
 
 **Exposure**:
 Whether a node's content may be read by an AI agent. A verdict produced by
@@ -108,85 +114,58 @@ _Avoid_: Permission, access, visibility, public/private — all imply a Logseq
 feature that does not exist. Logseq DB has no access-control layer at all.
 
 **Exposed / Withheld**:
-The two exposure verdicts. Withheld is the default.
+The two exposure verdicts. Withheld is the default, so an untagged node is
+withheld by omission rather than by any rule.
 
 **Allow policy**:
-The generous rule that exposes nodes. Loose on purpose, so it actually gets used.
+The generous rule that exposes nodes. Loose on purpose, so it actually gets
+used: the intent is that tagging is a habit Ethan keeps, not a chore.
 
 **Deny policy**:
-The strict rule that withholds nodes regardless of the allow policy. Deny beats
-allow. Narrow and unambiguous on purpose.
+The narrow rule that withholds nodes the allow policy would otherwise catch.
+It exists for one situation — personal content sitting *underneath* an exposed
+node — not as a second security layer. Withheld-by-default already covers
+everything nobody tagged.
 
 **Seed**:
 A node that directly satisfies the allow policy — the one Ethan actually
 tagged. Distinct from the nodes exposed *because of* it.
 
 **Scope**:
-The node set a seed exposes: the seed, its descendants, and the body content of
-its ancestors. A seed's siblings are not in scope.
+The node set a seed exposes: the seed and its descendants, plus enough of its
+ancestors to make it legible. A seed's siblings are not in scope.
 _Avoid_: Subtree — scope reaches upward as well as down.
 
-**Chokepoint**:
-`POST /v1/invoke` on the db-worker-node server — the single point every agent
-read passes through. _(verified)_ Enforcement is only meaningful there.
-
-**Guardrail**:
-An enforcement measure a cooperating agent cannot trip over but a determined
-one can step around. Short of patching Logseq, everything available is a
-guardrail rather than a sandbox. Always say which is meant.
-
-### The wrapper
-
-**Wrapper**:
-The scoped stand-in for the `logseq` CLI. It is *named* `logseq` and placed
-earlier on `PATH` than the real binary, so the CLI's own self-documentation
-stays literally correct and Claude needs to know nothing.
-_Avoid_: Proxy, sidecar — it is neither; it is a short-lived process per call.
-
-**Shim**:
-The `PATH` arrangement that makes the wrapper win name resolution. Distinct
-from the wrapper itself: the shim is *how* it is reached, the wrapper is *what*
-it does.
-
-**Real CLI**:
-The genuine `logseq` binary the wrapper delegates to, reached by absolute path.
-Never call it "logseq" in prose about this system — that name now means the
-wrapper.
-
-**Command allowlist**:
-The set of subcommands the wrapper will handle at all. Anything absent is
-refused, including anything it cannot fully parse. Refusing is the default;
-handling is the exception.
-
-**Allow set / Deny set**:
-The node ids each policy selects, including inherited membership down the
-parent hierarchy. Neither is the answer on its own — see scope set.
-
-**Scope set**:
-`allow set − deny set`, resolved by precedence (explicit beats inherited),
-computed once per wrapper invocation. The single source of truth for that
-invocation, used twice — as scope predicate and as redactor.
-_The whole system in one line: compute this set, then include and exclude by
-it._
-
 **Redaction**:
-Walking a result and dropping every node whose db/id is absent from the scope
-set. The second, independent line of defence: it catches escapes the scope
-predicate cannot, notably `pull` traversals that leave the constrained set.
+Dropping withheld nodes from a result after the query has run. One of the two
+shapes filtering can take; the other is a predicate pushed into the query so
+withheld nodes are never retrieved. Ethan has accepted either.
 _Avoid_: Filtering — too vague; say predicate or redaction.
 
 **Escape**:
-A way for withheld content to reach a result despite a correctly scoped
-`:where` clause. Reverse-pulls (`:block/_page`, `:block/_parent`) are the
-known case; redaction exists because the list is open-ended.
+Withheld content reaching a result despite a correctly scoped `:where` clause.
+Reverse-pulls (`:block/_page`, `:block/_parent`) are the known case: `pull`
+walks edges `:where` never constrained. This is a **correctness** problem
+before it is a privacy one — the query returns nodes it was never asked for —
+and it is the reason redaction is worth having even alongside a predicate.
 
 **Withholding notice**:
-The wrapper's declaration, on stderr, that it filtered and how many nodes it
-removed — never which. Deliberately not invisible: without it an agent reads an
-empty result as "this does not exist" and asserts that to Ethan.
+The declaration that filtering occurred and how many nodes it removed — never
+which. This is what makes filtering *semi-transparent* rather than invisible:
+without it an agent reads an empty result as "this does not exist" and asserts
+that to Ethan.
+
+**Guardrail**:
+A measure a cooperating agent will not trip over but a determined one could
+step around. Short of patching Logseq, everything available is a guardrail
+rather than a sandbox. This is the accepted posture for now, not a compromise
+to apologise for — the design target is that scoped access is the *easiest*
+path for Claude, not the only one.
+_Avoid_: Sandbox, enforcement, boundary — they promise more than any of these
+mechanisms deliver.
 
 **Workspace root**:
 The single node under which all agent writes must land: the tag `Claude's
-Workspace` (db/id 182). Logseq DB has no namespaces — verified: zero page names
-contain `/` — so membership is `:block/tags` plus descent, never a path prefix
-on a name.
+Workspace`. Logseq DB has no namespaces — verified: zero page names contain
+`/` — so membership is `:block/tags` plus descent, never a path prefix on a
+name.
