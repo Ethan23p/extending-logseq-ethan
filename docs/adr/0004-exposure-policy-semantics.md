@@ -5,7 +5,7 @@ status: accepted
 # Exposure policy: explicit beats inherited
 
 Scope is `(allow set) − (deny set)` over node ids, computed once per invocation
-and used both as a query predicate and as a redactor
+and applied by redaction, with clause injection where a query exists
 ([ADR-0002](0002-scoped-cli-wrapper.md)). This ADR fixes what those two sets
 are.
 

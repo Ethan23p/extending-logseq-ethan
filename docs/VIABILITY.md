@@ -28,8 +28,8 @@ decisions that are only meaningful if the answer here is yes.
 Ethan's bar, in his words: agents should be able to peruse and query the
 creative parts of the graph "without context pollution and privacy being a
 concern," and the mechanism should be a **reasonable, typical** extension of
-Logseq or Claude Code — not a hack. Filtering may be either predicate-based
-(withheld nodes never leave Logseq) or post-hoc and semi-transparent
+Logseq or Claude Code — not a hack. Filtering may either happen inside Logseq
+(withheld nodes never leave) or after the fact and semi-transparently
 (`n results, m omitted`). Both are acceptable to him; that is a real
 relaxation, and it widens the set of mechanisms that qualify.
 
@@ -37,12 +37,12 @@ So viability turns on four questions.
 
 | # | Question | Verdict |
 |---|---|---|
-| 1 | Can a query express "this node or an ancestor is tagged `#creative`"? | **Yes** — verified |
+| 1 | Can the allow policy be expressed against the graph at all? | **Yes** — verified, one query |
 | 2 | Is there a place to put the filter that isn't a hack? | **Probably** — two candidates, undecided |
-| 3 | Does filtering there actually cover what an agent would do? | **Partly** — one known gap |
+| 3 | Does filtering there cover what an agent would do? | **Yes, by redaction** — query clauses alone cannot |
 | 4 | Is the write rule achievable? | **Yes** — trivially |
 
-### 1. The scope predicate works — verified
+### 1. The allow policy is one query — verified
 
 This is the load-bearing result and it came out well. `"memory"` unscoped
 returns 257 nodes; scoped returns 1.
@@ -80,9 +80,34 @@ The research doc ranked the proxy first; the earlier ADR chose the shim on a
 security argument (an agent can unset an env var) that no longer applies under
 the cooperative-guardrail posture. Re-open it.
 
-### 3. Known gap: `pull` escapes the `:where` clause
+### 3. Half the read surface does not accept a query
 
-A correctly scoped `:where` does **not** bound what `pull` returns. Verified:
+The tempting shape is "compile the allow policy into a `:where` clause and let
+Logseq do the rest." That works for two of the four CLI read commands and not
+the other two — and the reason it fails is structural, not incidental.
+
+| command | `thread-api` method | accepts a query? |
+|---|---|---|
+| `query` | `q` | yes — Datalog |
+| `search block\|page\|tag` | `q` | yes — also Datalog |
+| `show` | `pull`, `q`, `get-block-refs`, `get-block-parents` | partly |
+| `list page\|tag\|node…` | `cli-list-*` | no |
+
+_(Sourced from research §1.4, verified by grepping `Transport.` across the CLI's
+`search.ml`, `list_command.ml` and `show.ml`.)_
+
+Search compiling to `q` rather than hitting a separate full-text index is a
+pleasant surprise and widens what a query clause covers. But:
+
+**`list *` has no query position.** `cli-list-*` are purpose-built methods whose
+arguments are filters like `--tags`. There is nothing to inject into.
+
+**`show` calls `pull` directly** — an entity id and a pattern, no `:where` at
+all, so again no query position. And even *inside* `q`, `:where` and `pull` are
+two languages doing two jobs. `:where` binds variables; `pull` then walks
+outward from whatever got bound, following the edges the pattern names,
+reverse edges included. The policy constrains **which nodes get named, not how
+much neighbourhood returns with them**. Verified:
 
 ```clojure
 [:find (pull ?p [:db/id {:block/_page [:db/id :block/title]}])
@@ -90,20 +115,35 @@ A correctly scoped `:where` does **not** bound what `pull` returns. Verified:
 ```
 
 This binds only `#creative` nodes and still returns every block on the journal
-page, untagged siblings included. Reverse-pulls (`:block/_page`,
-`:block/_parent`) walk *outward* from a legitimately scoped node.
+page, untagged siblings included. `?p` genuinely satisfies the policy — it *is*
+the page of a creative node — and then `pull` expands it. This is not a Logseq
+shortcoming; pull behaves this way in Datascript and Datomic alike.
 
-This is a correctness problem before it is a privacy one, and it is the reason
-redaction is worth having even when a predicate is already in place: redaction
-does not need to enumerate the escapes, it just drops anything out of scope. It
-does not sink viability — it decides the shape.
+**So the policy has to be expressed as a set of node ids, not as a query
+clause.** An id set does not care what shape the request was: by the time a
+result exists it is nodes carrying `:db/id`, and the only question is
+membership. That one mechanism covers `q`, `pull` and `cli-list-*` identically.
+Compiling the policy into `:where` as well remains worth doing for `query` and
+`search` — withheld nodes are then never retrieved or ranked — but it is an
+optimisation layered on top, not the thing that makes this work.
 
-A second case to handle: **link nodes**. A node carrying `:block/link` has an
-empty title and borrows its content from a target elsewhere. The shipped `tags`
-rule excludes them (`[(missing? $ ?b :block/link)]`), so a link node is never in
-scope *by tag* — but one that is a *descendant* of a seed is in scope via the
-`parent` branch, while its target may not be. Judge link nodes by their
-target's `db/id`, not their own. 481 exist.
+This is what settles the shape of the whole design, and it is why redaction is
+listed first among equals rather than as a backstop.
+
+**One wrinkle in building the id set: link nodes.** A node carrying
+`:block/link` has an empty title and borrows its content from a target
+elsewhere. The shipped `tags` rule excludes them
+(`[(missing? $ ?b :block/link)]`), so a link node is never in scope *by tag* —
+but one that is a *descendant* of a seed is in scope via the `parent` branch,
+while its target may not be. Judge link nodes by their target's `db/id`, not
+their own. 481 exist.
+
+**Seven methods get refused rather than filtered.** `export-db-binary`,
+`export-edn`, `export-get-all-page->content`, `export-get-debug-datoms`,
+`datoms`, `get-initial-data`, `build-graph` return bulk data with no per-node
+structure worth redacting. Refusing them is not a security posture — "export
+the whole graph minus 49,000 nodes" is not a coherent operation. If a scoped
+export ever becomes useful it is a feature to build, not a filter to apply.
 
 ### 4. The write rule is easy
 

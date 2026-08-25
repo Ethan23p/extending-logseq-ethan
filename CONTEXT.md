@@ -137,17 +137,25 @@ ancestors to make it legible. A seed's siblings are not in scope.
 _Avoid_: Subtree — scope reaches upward as well as down.
 
 **Redaction**:
-Dropping withheld nodes from a result after the query has run. One of the two
-shapes filtering can take; the other is a predicate pushed into the query so
-withheld nodes are never retrieved. Ethan has accepted either.
-_Avoid_: Filtering — too vague; say predicate or redaction.
+Dropping withheld nodes from a result after the fact, by testing each returned
+node's `:db/id` against the scope. Works on any result regardless of how it was
+requested, which is why it is the primary mechanism rather than a backstop.
+_Avoid_: Filtering — too vague; say redaction or clause injection.
+
+**Clause injection**:
+Compiling the allow policy into a query's `:where` so withheld nodes are never
+retrieved. Available only where a query exists — `logseq query` and `search`,
+not `show` or `list`. An optimisation over redaction, never a replacement.
+_Avoid_: Predicate — in Datalog that word means a specific kind of `:where`
+clause, which invites confusion with the policy itself.
 
 **Escape**:
 Withheld content reaching a result despite a correctly scoped `:where` clause.
 Reverse-pulls (`:block/_page`, `:block/_parent`) are the known case: `pull`
 walks edges `:where` never constrained. This is a **correctness** problem
 before it is a privacy one — the query returns nodes it was never asked for —
-and it is the reason redaction is worth having even alongside a predicate.
+and it is the reason redaction, not clause injection, is the primary
+mechanism.
 
 **Withholding notice**:
 The declaration that filtering occurred and how many nodes it removed — never
