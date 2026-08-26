@@ -1,0 +1,15 @@
+{
+  "name": "logseq-scoped-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Scoped read access to a Logseq DB graph for AI agents. See docs/VIABILITY.md.",
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test \"test/**/*.test.js\"",
+    "proxy": "node src/proxy.js",
+    "test:unit": "node --test test/scope.test.js test/redact.test.js"
+  },
+  "dependencies": {
+    "transit-js": "^0.8.874"
+  }
+}

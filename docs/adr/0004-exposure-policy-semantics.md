@@ -19,7 +19,7 @@ Evaluated in order; first match wins.
 | # | Condition | Verdict |
 |---|---|---|
 | 1 | **Explicitly denied** — tagged `#private`; is `Mental Health Diary` (2238); or references it | Withheld |
-| 2 | **Explicitly allowed** — tagged `#creative`, or any tag extending it | Exposed |
+| 2 | **Explicitly allowed** — tagged `#creative`, or any tag extending it; or *is* the workspace root | Exposed |
 | 3 | Has an explicitly denied ancestor | Withheld |
 | 4 | Has an explicitly allowed ancestor | Exposed |
 | 5 | Otherwise | Withheld |
@@ -39,6 +39,32 @@ underneath something tagged `#creative`.
 allowed and a denied ancestor is withheld. Ethan did not specify this case; it
 was chosen to match the default in rule 5 rather than to contradict it.
 **Open** — revisit if it proves wrong in practice.
+
+## The workspace root is an allow seed
+
+`Claude's Workspace` enters the scope set at rule 2, matched **by title** the
+way [ADR-0003](0003-writes-confined-to-a-workspace-root.md) matches it — not by
+tag, and not by being listed in the allow tags. Its descendants follow at
+rule 4.
+
+This is forced, not chosen. `upsert block --target-id` resolves its target with
+a *read* before it writes. If the workspace is outside the scope set that read
+is redacted to nothing and the CLI reports `target-not-found` — the write gate
+is never consulted, and the one place an agent is allowed to write is the one
+place it cannot. Verified end-to-end on a scratch graph: the same write fails
+with `target-not-found` before this rule and succeeds after it.
+
+It is also independently right. The agent has to be able to read back what it
+wrote, and nothing under this root is Ethan's own content by construction.
+
+Rule 1 still outranks it: a node tagged `#private` that happens to sit under the
+workspace stays withheld. The workspace is a seed, not a hole in the deny
+policy.
+
+*Verify:* `test/scope.test.js` covers all three claims synthetically. Live:
+compute a scope set and assert every member of the workspace closure is in it —
+they are computed by different code paths (`src/scope.js` and `src/writes.js`)
+and have to agree.
 
 ## Ancestor context
 

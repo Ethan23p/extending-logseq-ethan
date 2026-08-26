@@ -35,3 +35,11 @@ existing `Claude-Collaboration-Sandbox` page into a tag on 2026-08-23; verified
 carrying `:block/tags [Tag]`. Being a tag rather than a page matters: membership
 is `:block/tags`, so a write is legal if its target is tagged `Claude's
 Workspace` or descends from something that is.
+
+## The workspace must be readable for this rule to work at all
+
+The CLI resolves `--target-id` with a read before writing, so read scoping and
+this rule cannot be designed independently: if the workspace is not in the scope
+set, every allowed write fails as `target-not-found` and the gate never runs.
+[ADR-0004](0004-exposure-policy-semantics.md) therefore seeds the scope set with
+the workspace root by title — the same match this rule uses.

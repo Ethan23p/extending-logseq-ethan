@@ -1,0 +1,268 @@
+'use strict';
+
+// The scoping proxy.
+//
+// `LOGSEQ_CLI_BASE_URL` points the Logseq CLI here instead of at the real
+// db-worker server. Every read the CLI makes arrives as POST /v1/invoke; this
+// forwards it, redacts the response against the current scope set, and reports
+// what it withheld. ADR-0002.
+//
+// Lifecycle is not managed here beyond the idle timer: a PreToolUse hook starts
+// this process on demand. ADR-0005.
+
+const http = require('http');
+const fs = require('fs');
+
+const cfgModule = require('./config');
+const upstream = require('./upstream');
+const scopeModule = require('./scope');
+const redact = require('./redact');
+const writes = require('./writes');
+
+// Methods that mutate. The db-worker's own write-methods list names 'transact',
+// but the CLI actually writes through apply-outliner-ops — observed, not documented.
+const WRITE_METHODS = new Set([
+  'thread-api/apply-outliner-ops',
+  'thread-api/transact',
+  'thread-api/import-db-binary',
+  'thread-api/import-edn',
+  'thread-api/unsafe-unlink-db',
+]);
+
+function createProxy(config) {
+  const state = {
+    baseUrl: null,
+    scope: null,          // Set of exposed node ids
+    maxUpdated: null,     // change probe value the scope set was computed at
+    workspace: null,      // ids writes may target, refreshed with the scope set
+    inflight: null,       // single-flight guard for recomputation
+    lastActivity: Date.now(),
+    withheldSinceNotice: { rows: 0, nodes: 0, calls: 0 },
+  };
+
+  async function ensureBaseUrl() {
+    if (!state.baseUrl) state.baseUrl = await upstream.discover(config.graph);
+    return state.baseUrl;
+  }
+
+  /**
+   * Return a scope set valid for right now.
+   *
+   * Revalidates against max `:block/updated-at` on every call — milliseconds —
+   * and recomputes only when it moved. Compared for inequality, not increase:
+   * deleting the node holding the maximum lowers it.
+   */
+  async function currentScope() {
+    const base = await ensureBaseUrl();
+
+    if (state.scope) {
+      const now = await scopeModule.currentMaxUpdated(base, config.graph);
+      if (now === state.maxUpdated) return state.scope;
+    }
+
+    if (state.inflight) return state.inflight;
+    state.inflight = (async () => {
+      const computed = await scopeModule.computeFor(base, config.graph, config);
+      state.workspace = await writes.workspaceClosure(base, config.graph, config);
+      state.scope = computed.scope;
+      state.maxUpdated = computed.maxUpdated;
+      return computed.scope;
+    })();
+    try {
+      return await state.inflight;
+    } finally {
+      state.inflight = null;
+    }
+  }
+
+  /**
+   * Leave the withholding notice where a PostToolUse hook can find it.
+   *
+   * The proxy cannot reach the CLI's stderr — it is on the far end of an HTTP
+   * connection — so the count is handed off through a file. Never records which
+   * nodes were withheld, only how many.
+   */
+  function writeNotice() {
+    const n = state.withheldSinceNotice;
+    try {
+      fs.writeFileSync(config.noticePath, JSON.stringify({
+        at: Date.now(),
+        withheldRows: n.rows,
+        withheldNodes: n.nodes,
+        calls: n.calls,
+      }));
+    } catch (_) { /* a missing notice must never fail the call */ }
+  }
+
+  /**
+   * Gate a write against the workspace root.
+   *
+   * The workspace closure is cached alongside the scope set and refreshed on the
+   * same signal — a newly created block under the root must become writable
+   * without restarting the proxy.
+   */
+  async function checkWrite(base, method, args) {
+    if (method !== 'thread-api/apply-outliner-ops') {
+      return {
+        allowed: false,
+        reason: `"${method}" is a write this gate cannot inspect. Refused rather than guessed at.`,
+      };
+    }
+    await currentScope(); // refreshes state.workspace on the same probe
+    if (!state.workspace || state.workspace.missing) {
+      return {
+        allowed: false,
+        reason: `no node titled "${config.workspaceRootTag}" exists in this graph, ` +
+          'so there is nowhere a write is allowed to land.',
+      };
+    }
+    return writes.checkOutlinerOps(args, {
+      config,
+      workspace: state.workspace,
+      resolve: (uuid) => writes.resolveUuid(base, config.graph, uuid),
+    });
+  }
+
+  function recordWithholding(stats) {
+    if (!stats.rows && !stats.nodes) return;
+    state.withheldSinceNotice.rows += stats.rows;
+    state.withheldSinceNotice.nodes += stats.nodes;
+    state.withheldSinceNotice.calls += 1;
+    writeNotice();
+  }
+
+  async function handleInvoke(payload) {
+    const { method, argsTransit } = payload;
+
+    if (config.refusedMethods.has(method)) {
+      return {
+        status: 403,
+        body: {
+          ok: false,
+          error: `${method} is not available through the scoped proxy. ` +
+            'It returns bulk graph data with no per-node structure to filter. ' +
+            'Ask Ethan if you need a scoped export.',
+        },
+      };
+    }
+
+    const base = await ensureBaseUrl();
+    const args = upstream.reader.read(argsTransit);
+
+    // The db-worker is bound to one graph. A call for a different one would
+    // otherwise be forwarded and fail with an opaque "repo does not match bound
+    // repo" — and worse, a second graph is a second body of content this scope
+    // set knows nothing about. Refuse explicitly.
+    const repo = Array.isArray(args) ? args[0] : null;
+    const expectedRepo = `logseq_db_${config.graph}`;
+    if (typeof repo === 'string' && repo !== expectedRepo) {
+      return {
+        status: 403,
+        body: {
+          ok: false,
+          error: `the scoped proxy serves only "${config.graph}". ` +
+            `This call targets "${repo.replace(/^logseq_db_/, '')}", whose contents it has no policy for.`,
+        },
+      };
+    }
+
+    if (WRITE_METHODS.has(method)) {
+      const verdict = await checkWrite(base, method, args);
+      if (!verdict.allowed) {
+        return { status: 403, body: { ok: false, error: `scoped proxy refused this write: ${verdict.reason}` } };
+      }
+      // Writes are not redacted — they return acknowledgements, not content.
+      return {
+        status: 200,
+        body: { ok: true, resultTransit: upstream.writer.write(await upstream.invoke(base, method, args)) },
+      };
+    }
+
+    const scope = await currentScope();
+    const raw = await upstream.invoke(base, method, args);
+
+    let redacted;
+    if (method === 'thread-api/q') {
+      // args is [repo, [queryForm, ...inputs]] — the query form drives column analysis.
+      const queryForm = Array.isArray(args) && Array.isArray(args[1]) ? args[1][0] : null;
+      redacted = redact.redactQueryResult(raw, queryForm, scope);
+    } else {
+      redacted = redact.redactGeneric(raw, scope);
+    }
+
+    recordWithholding(redacted.stats);
+
+    return {
+      status: 200,
+      body: { ok: true, resultTransit: upstream.writer.write(redacted.result) },
+    };
+  }
+
+  const server = http.createServer((req, res) => {
+    state.lastActivity = Date.now();
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', async () => {
+      const send = (status, body) => {
+        const text = JSON.stringify(body);
+        res.writeHead(status, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(text) });
+        res.end(text);
+      };
+
+      if (req.url === '/scope-health') {
+        return send(200, { ok: true, scopeSize: state.scope ? state.scope.size : null, baseUrl: state.baseUrl });
+      }
+      if (req.url !== '/v1/invoke') return send(404, { ok: false, error: 'not found' });
+
+      let payload;
+      try {
+        payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } catch (e) {
+        return send(400, { ok: false, error: `unparseable request: ${e.message}` });
+      }
+
+      try {
+        const { status, body } = await handleInvoke(payload);
+        send(status, body);
+      } catch (e) {
+        // Fail loudly. The CLI surfaces this verbatim, which is what stops a
+        // proxy problem from reading as "Logseq is broken".
+        send(500, { ok: false, error: `scoped proxy: ${e.message}` });
+      }
+    });
+  });
+
+  let idleTimer = null;
+  function startIdleTimer() {
+    if (!config.idleTimeoutMs) return;
+    idleTimer = setInterval(() => {
+      if (Date.now() - state.lastActivity > config.idleTimeoutMs) {
+        server.close(() => process.exit(0));
+      }
+    }, Math.min(60000, config.idleTimeoutMs));
+    if (idleTimer.unref) idleTimer.unref();
+  }
+
+  return { server, state, currentScope, handleInvoke, startIdleTimer };
+}
+
+if (require.main === module) {
+  const config = cfgModule.load();
+  const { server, startIdleTimer } = createProxy(config);
+  server.listen(config.port, '127.0.0.1', () => {
+    startIdleTimer();
+    process.stdout.write(`logseq scoped proxy listening on 127.0.0.1:${config.port}\n`);
+  });
+  server.on('error', (e) => {
+    // Another instance winning the bind is the expected race between concurrent
+    // Claude sessions, not an error. ADR-0005.
+    if (e.code === 'EADDRINUSE') {
+      process.stdout.write(`port ${config.port} already bound; another proxy is running\n`);
+      process.exit(0);
+    }
+    process.stderr.write(`scoped proxy failed: ${e.message}\n`);
+    process.exit(1);
+  });
+}
+
+module.exports = { createProxy };
