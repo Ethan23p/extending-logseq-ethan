@@ -5,11 +5,14 @@ Workspace for building Logseq extensions against the local DB graph.
 ## Current work
 
 Partitioning the graph so agents read only creative content. The scoping proxy
-is **built and passing** as of 2026-08-26; Ethan has not yet tagged the graph.
-Start at [docs/VIABILITY.md](docs/VIABILITY.md) for the argument,
-[docs/INSTALL.md](docs/INSTALL.md) for wiring, and
-[docs/RADAR.md](docs/RADAR.md) for known rough edges — check the radar before
-proposing work, several obvious-looking gaps are deliberate. Vocabulary in
+is **built, and the suite is green** as of 2026-08-26 — but a review pass that
+same day found three confirmed redaction holes and two write-gate defects that
+the tests do not cover. Ethan has not yet tagged the graph.
+**[docs/RADAR.md](docs/RADAR.md) §1–§3 is the fix-first list**, each with a
+runnable repro; §1 wants fixing before the graph is tagged. Start at
+[docs/VIABILITY.md](docs/VIABILITY.md) for the argument and
+[docs/INSTALL.md](docs/INSTALL.md) for wiring. Check the radar before proposing
+work — §9 lists gaps that are deliberate, not oversights. Vocabulary in
 [CONTEXT.md](CONTEXT.md); decisions in [docs/adr/](docs/adr/).
 
 Posture is *guardrail, not sandbox*: the target is that scoped access is the
