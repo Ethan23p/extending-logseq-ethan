@@ -87,18 +87,45 @@ all bind entity ids in value position. This is not a hypothetical query shape �
 `src/scope.js:25` is exactly `[:find ?c ?p :where [?c :block/parent ?p]]`, which
 is to say the scope computation itself is built on the form that leaks.
 
-### What a fix probably looks like
+### What a fix looks like — and one approach to avoid
 
-Track, per `:find` column, the set of entity variables that contributed to it
-through the `:where` graph, and drop the row if *any* contributor is out of
-scope — rather than testing the projected column alone. That subsumes 1a and 1c.
-1b is independent and smaller: recognise the three find-spec forms (relation,
-collection, scalar) and normalise before filtering.
+**1b is independent and small.** Datalog has four find-spec forms — relation
+`[?a ?b]`, tuple `[[?a ?b]]`, collection `[?a ...]`, scalar `?a .` — all
+documented, all recognisable from the `:find` clause. Normalise to a shape
+`keepRow` understands before filtering. Unit-testable with no live graph.
 
-Note the interaction with §9: this is the point where clause injection stops
-being a pure optimization. A `:where` that already excludes withheld entities
-demotes column analysis from the primary mechanism to a backstop, which is a
-much less demanding job.
+**1a and 1c are not a patch to `analyseFind`. They are a design decision.**
+
+The tempting fix is to track, per `:find` column, which entity variables fed it
+through the `:where` graph, and drop the row when any contributor is out of
+scope. Do not start there. It requires statically analysing a language we do not
+control: `or-join` / `not-join` nesting, function clauses that bind fresh
+variables from existing ones, `:in` inputs bound outside the query, and — the
+one that sinks it — rule invocations like `(tags ?b [...])`, whose bodies live
+in Logseq and whose bindings we would be guessing at. Every gap in that analysis
+is a silent leak, which is exactly the failure mode being fixed. It is a static
+analyser for someone else's language, and it fails open.
+
+Two steps instead, in this order:
+
+**Step 1 — fail closed.** This module's own header claims it "over-redacts
+rather than leaking". Make that true: when the analysis cannot *prove* a column
+is safe, drop the row. Small, sound by construction, fully testable. It will
+over-redact on legitimate queries — but over-redaction is visible, it is
+reported through the notice mechanism, and the resulting pain map shows exactly
+which query shapes need step 2 rather than requiring anyone to predict them.
+This is the change to make before the graph is tagged.
+
+**Step 2 — clause injection**, listed in §9 as deferred. Deferring it as an
+*optimization* was right; it is no longer only that. If the upstream `:where`
+already excludes withheld entities, row analysis stops being load-bearing and
+becomes a backstop for what `pull` drags outward — and that case is easy,
+because `:db/id` inside a pull map is unambiguous and `redactValue` already
+handles it correctly today. [ADR-0002](adr/0002-scoped-cli-wrapper.md) was right
+that injection *alone* is insufficient, for that same `pull` reason. The pair is
+what is sound; neither half is.
+
+Step 2 wants a design pass of its own. Step 1 does not.
 
 ---
 
@@ -156,6 +183,19 @@ treated as incomplete by construction. That caveat turns out to cover *wrongly*
 modelled ops, not just missing ones — and the two cases behave very differently:
 an unknown op is refused loudly, a mis-modelled one is not. Worth an explicit
 per-op argument-shape note in the table, and a test per entry.
+
+**Prerequisite: capture real payloads first.** The patches here are a few lines
+each, but the argument shapes above are inferred from an in-code comment that
+was itself an observation — nobody has confirmed what the CLI actually sends for
+`save-block` or `move-blocks`. Log raw `apply-outliner-ops` args at the proxy,
+drive the CLI through each of the four ops against a scratch graph, and keep the
+captures as fixtures. That is where the time goes, and it is the same fixture
+work §10 asks for.
+
+**One design question to settle before patching 2a.** Once both endpoints of a
+move are checked, is inside→outside allowed? It places a node outside the
+workspace, so by ADR-0003's reasoning it should not be — but that is a policy
+call for Ethan, not an implementation detail.
 
 ---
 
@@ -305,10 +345,12 @@ real query.
 - **Clause injection is not implemented.** Reads run unfiltered upstream and are
   redacted on the way back. It is an optimization
   ([ADR-0006](adr/0006-closure-computed-outside-datalog.md) territory), not a
-  missing feature. *Qualified by §1:* this was previously described as "correct,
-  and fast enough". The "fast enough" holds; the "correct" was resting on
-  redaction being complete, which it is not yet. Injection is now worth
-  considering on correctness grounds and not only on speed.
+  missing feature. *Superseded by §1:* this was previously described as
+  "correct, and fast enough". The "fast enough" holds; the "correct" was resting
+  on redaction being complete, which it is not. Injection is now step 2 of the
+  §1 fix and belongs on the correctness path, not the performance one — it is
+  the thing that makes row-column analysis a backstop instead of the mechanism
+  everything rests on. This bullet is no longer a deferral.
 - **One graph per proxy.** The db-worker binds to one graph; a call for another
   gets an explicit 403. Ethan has confirmed this is fine.
 - **No adversarial hardening.** Guardrail, not sandbox — the standing posture.
