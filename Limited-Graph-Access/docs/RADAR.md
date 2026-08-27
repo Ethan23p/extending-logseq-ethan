@@ -175,18 +175,31 @@ step; `creative` 42 associated / `private` 22, with `refs` and `tags` counts
 identical for both — the association collapse is currently free. Per
 CLAUDE.md fact 9, prefer re-measuring over diffing.
 
-## 12. Unknown read methods are forwarded by default — the deepest fail-open
+## 12. Unknown read methods are forwarded by default — **closed 2026-08-27**
 
-Found by the 2026-08-27 code review, absent from §1's fix plan and v0.1's
-docs: every method not in `WRITE_METHODS` and not in `refusedMethods` is
-forwarded with only the generic `:db/id`-map redaction (`proxy.js:189-190`
-against the denylist at `config.js:37-45`). A new bulk method in a Logseq
-update would pass unfiltered, silently. The source survey makes the fix free:
-the CLI's actually-used read set is small and known, so **flip to a
-default-deny allowlist** (MODEL.md's partition table). This is the cheapest
-single change toward fail-closed and should land first in the code rework.
-Same family, smaller: the graph guard silently disarms on unexpected args
-shapes (`proxy.js:156-158`) — make it refuse instead.
+Found by the 2026-08-27 code review, absent from §1's fix plan and v0.1's docs:
+every method not in `WRITE_METHODS` and not in `refusedMethods` was forwarded
+with only the generic `:db/id`-map redaction. A new bulk method in a Logseq
+update would have passed unfiltered, silently.
+
+Closed by `config.readMethods`, a default-deny table naming the pattern for each
+admitted method (ADR-0008). The CLI's read set was captured rather than guessed:
+driving every `list`, `search`, `show`, `query` and `graph` command through a
+transparent proxy produced **nine** methods. Two findings from that capture are
+worth keeping:
+
+- **`search block|page|tag|property` all go through `thread-api/q`.** There is no
+  separate search method, so pattern-1 clause injection covers search too — the
+  single most valuable read surface to constrain.
+- **`list asset` reaches `pull` by lookup ref** (`[:db/ident :logseq.class/Asset]`)
+  rather than by entity id. Anything reasoning about pull arguments must expect a
+  vector there, not just a number.
+
+`validate-db` is excluded deliberately: it reports over the whole graph and dumps
+full block content for every entity it flags. Verified — it now returns 403.
+
+The graph guard's self-disarm on a missing or non-string repo is fixed in the
+same change: it refuses instead of falling through.
 
 ## 13. Two upstream behaviours the boundary must treat as ground truth
 
