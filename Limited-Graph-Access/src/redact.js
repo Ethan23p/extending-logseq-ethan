@@ -27,6 +27,9 @@
 
 const transit = require('transit-js');
 const tv = require('./tv');
+const q = require('./query');
+
+const { isKw, isVar, symbolNamed, listItems, sectionsOf, entitySources, provenanceOf } = q;
 
 const DB_ID = 'db/id';
 const DROP = Symbol('excluded');
@@ -43,136 +46,31 @@ const ENTITY = 'entity';     // a variable bound in entity position — check me
 const DERIVED = 'derived';   // a value whose entity is checked elsewhere in the same row
 const PULL = 'pull';         // a pull expression — the map redactor handles it
 const AGGREGATE = 'aggregate'; // safe if the value that arrives is a number
+const SCOPED = 'scoped';     // derives from an entity the injector constrained
 const UNPROVEN = 'unproven'; // anything else, including plain value variables
 
-function isKw(v, name) {
-  return transit.isKeyword(v) && tv.kwName(v) === name;
-}
-function isVar(v) {
-  return transit.isSymbol(v) && v.name().startsWith('?');
-}
-function symbolNamed(v, name) {
-  return transit.isSymbol(v) && v.name() === name;
-}
-function listItems(v) {
-  return transit.isList(v) ? v.rep : null;
-}
-
-/** Split a query form into its `:find` / `:where` / `:in` sections. */
-function sectionsOf(queryForm) {
-  if (!Array.isArray(queryForm)) return null;
-  const sections = {};
-  let current = null;
-  for (const item of queryForm) {
-    if (transit.isKeyword(item)) { current = item.name(); sections[current] = []; continue; }
-    if (current) sections[current].push(item);
-  }
-  return sections.find ? sections : null;
-}
-
-/**
- * Where each variable came from.
- *
- * Two things are tracked. `entityVars` — variables appearing in entity position
- * of a data pattern, or as arguments to a rule invocation. And `boundFrom` — for
- * a value variable, the variables it was bound from: `[?e :block/title ?t]`
- * makes `?t` depend on `?e`, and `[(lower-case ?t) ?lower]` makes `?lower`
- * depend on `?t`.
- *
- * The dependency half is what lets a value column be *proven* rather than
- * assumed. A title is safe to return exactly when the node it belongs to is
- * itself in the row and passed its own membership check — which is the
- * difference between `[:find ?b ?title …]`, an ordinary query that works, and
- * `[:find ?title …]`, which hands back the titles of excluded nodes and is
- * hole 1a.
- */
-function entitySources(whereClauses) {
-  const entityVars = new Set();
-  const boundFrom = new Map();
-  const dependsOn = (v, dep) => {
-    if (!boundFrom.has(v)) boundFrom.set(v, new Set());
-    boundFrom.get(v).add(dep);
-  };
-
-  const visit = (clauses) => {
-    for (const clause of clauses || []) {
-      if (Array.isArray(clause)) {
-        // Data pattern [?e :attr ?v].
-        if (clause.length >= 2 && isVar(clause[0]) && transit.isKeyword(clause[1])) {
-          entityVars.add(clause[0].name());
-          if (clause.length >= 3 && isVar(clause[2])) {
-            dependsOn(clause[2].name(), clause[0].name());
-          }
-          continue;
-        }
-        // Binding form [(f ?a ?b) ?out] — the head is a list, not a variable.
-        const head = listItems(clause[0]);
-        if (head && clause.length >= 2 && isVar(clause[1])) {
-          for (const arg of head.slice(1)) {
-            if (isVar(arg)) dependsOn(clause[1].name(), arg.name());
-          }
-        }
-        continue;
-      }
-      const items = listItems(clause);
-      if (items && items.length && transit.isSymbol(items[0])) {
-        // Rule invocation: (tags ?b [...]), (parent ?a ?b), (or-join [?b] ...).
-        // What a rule binds is opaque to us, so its variables are treated as
-        // entities — the same assumption v0.1 made, and the one that makes
-        // `(tags ?b ["creative"])` usable at all.
-        for (const arg of items.slice(1)) {
-          if (isVar(arg)) entityVars.add(arg.name());
-          else if (Array.isArray(arg)) {
-            for (const a of arg) if (isVar(a)) entityVars.add(a.name());
-            visit(arg.filter((a) => Array.isArray(a) || transit.isList(a)));
-          } else if (transit.isList(arg)) visit([arg]);
-        }
-      }
-    }
-  };
-  visit(whereClauses);
-  return { entityVars, boundFrom };
-}
-
-/**
- * The entity variables a value ultimately derives from, or `null` if that cannot
- * be established.
- *
- * `null` is the answer that matters: it means the value's provenance is unknown,
- * so the row goes. An empty set means the value came from a query input — a
- * constant the caller supplied — and is nobody's content.
- */
-function provenanceOf(name, analysis, inputVars, seen = new Set()) {
-  if (analysis.entityVars.has(name)) return new Set([name]);
-  if (inputVars.has(name)) return new Set();
-  if (seen.has(name)) return new Set();
-  seen.add(name);
-
-  const deps = analysis.boundFrom.get(name);
-  if (!deps) return null;
-
-  const out = new Set();
-  for (const dep of deps) {
-    const resolved = provenanceOf(dep, analysis, inputVars, seen);
-    if (resolved === null) return null;
-    for (const e of resolved) out.add(e);
-  }
-  return out;
-}
-
-function classify(element, shape, projectedEntities) {
+function classify(element, shape, projectedEntities, constrained) {
   if (isVar(element)) {
     const name = element.name();
     if (shape.analysis.entityVars.has(name)) return ENTITY;
 
-    // A value column is safe exactly when every entity it derives from is also
-    // projected in this row, where it gets its own membership check. Then the
-    // row either passes as a whole or is dropped as a whole, and a title can
-    // never outlive the node it belongs to.
+    // A value column is safe exactly when every entity it derives from has been
+    // checked. There are two ways that happens, and they are not equally strong.
     const provenance = provenanceOf(name, shape.analysis, shape.inputVars);
     if (provenance === null) return UNPROVEN;
-    for (const entity of provenance) if (!projectedEntities.has(entity)) return UNPROVEN;
-    return DERIVED;
+
+    // Projected in this row: the row passes or is dropped as a whole, so a title
+    // can never outlive the node it belongs to. Fully sound.
+    if ([...provenance].every((e) => projectedEntities.has(e))) return DERIVED;
+
+    // Constrained by the injector: the query could only ever have matched
+    // included entities, so the value is theirs. Weaker, because the value could
+    // itself be a *reference* to an excluded node — `[?b :block/parent ?p]`
+    // derives ?p from a constrained ?b, but ?p is somebody else's id. So SCOPED
+    // is checked again at runtime rather than trusted here.
+    if ([...provenance].every((e) => projectedEntities.has(e) || constrained.has(e))) return SCOPED;
+
+    return UNPROVEN;
   }
   const items = listItems(element) || (Array.isArray(element) ? element : null);
   if (items && items.length && transit.isSymbol(items[0])) {
@@ -183,15 +81,21 @@ function classify(element, shape, projectedEntities) {
   return UNPROVEN;
 }
 
-/** Verdicts for every column of a find spec, resolved against each other. */
-function verdictsFor(shape) {
+/**
+ * Verdicts for every column of a find spec, resolved against each other.
+ *
+ * `constrained` names the variables the injector bound to the included set
+ * before the query ran. Empty when injection did not apply, which returns this
+ * to exactly the judgement it made on its own.
+ */
+function verdictsFor(shape, constrained = new Set()) {
   const projectedEntities = new Set();
   for (const element of shape.elements) {
     if (isVar(element) && shape.analysis.entityVars.has(element.name())) {
       projectedEntities.add(element.name());
     }
   }
-  return shape.elements.map((e) => classify(e, shape, projectedEntities));
+  return shape.elements.map((e) => classify(e, shape, projectedEntities, constrained));
 }
 
 /**
@@ -313,6 +217,15 @@ function judge(value, verdict, included, omissions) {
       // Safe by construction: the entity this came from is an ENTITY column in
       // the same row, so the row is dropped whole if that node is excluded.
       return value;
+    case SCOPED:
+      // The query was constrained, so this value belongs to an included node —
+      // but a number here might be a *reference* to an excluded one, which the
+      // constraint on its owner says nothing about. Numbers must therefore pass
+      // the membership check on their own; anything else is content, and its
+      // owner has already been vetted. A numeric attribute value (a timestamp,
+      // say) fails this and is dropped — over-redaction, and visible as one.
+      if (typeof value !== 'number') return value;
+      return included.has(value) ? value : DROP;
     case AGGREGATE:
       // A count or a sum carries no content. `(max ?title)` does, and is not a
       // number, so it lands here and goes.
@@ -325,13 +238,18 @@ function judge(value, verdict, included, omissions) {
 /**
  * Redact a `thread-api/q` result.
  *
- * `queryForm` is the decoded request, read only to learn what the columns are.
- * Without it, or with a shape this does not recognise, nothing survives.
+ * `queryForm` is the decoded request, read only to learn what the columns are —
+ * the *original* one, not the injected rewrite, since the caller's find spec is
+ * what describes the rows. Without it, or with a shape this does not recognise,
+ * nothing survives.
+ *
+ * `constrained` is what the injector bound before the query ran. It only ever
+ * loosens: with it empty this behaves exactly as it did before injection existed.
  */
-function redactQueryResult(result, queryForm, included) {
+function redactQueryResult(result, queryForm, included, constrained = new Set()) {
   const omissions = { rows: 0, nodes: 0 };
   const shape = shapeOf(queryForm);
-  const verdicts = verdictsFor(shape);
+  const verdicts = verdictsFor(shape, constrained);
 
   // One item of a collection or scalar result.
   const keepItem = (item) => {
@@ -408,5 +326,5 @@ function redactGeneric(result, included) {
 module.exports = {
   shapeOf, classify, verdictsFor, entitySources, provenanceOf,
   redactQueryResult, redactGeneric,
-  DROP, ENTITY, DERIVED, PULL, AGGREGATE, UNPROVEN,
+  DROP, ENTITY, DERIVED, PULL, AGGREGATE, SCOPED, UNPROVEN,
 };

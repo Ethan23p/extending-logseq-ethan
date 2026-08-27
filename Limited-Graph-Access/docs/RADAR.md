@@ -11,15 +11,16 @@ The open sections are gathered and grouped in
 **Status 2026-08-27:** the [v0.2 model](v0.2/MODEL.md) is agreed, the ADRs were
 reworked to match (0007 policy, 0008 boundary), and the code has followed in the
 agreed order — allowlist flip (§12), scope surgery, redaction rewrite (§1),
-write gate (§2). Suite at 86 tests from 49, and the whole thing was then driven
-end to end against the live graph — which is how §2d and §14 were found.
-**Pattern-1 clause injection (§9) is the one item of the sequence still owed.**
+write gate (§2), clause injection (§9). Suite at 98 tests from 49, and the whole
+thing was driven end to end against the live graph — which is how §2d and §14
+were found. **v0.2 is complete**; what remains is gathered in
+[v0.3/SCOPE.md](v0.3/SCOPE.md).
 
-The v0.1 caveat is retired: reads now fail closed rather than being correct only
-for the query shapes the tests exercise. What replaces it is narrower and named:
-§14 — aggregates are computed over the whole graph, because a `count` has no row
-to drop. Injection closes it, which is the demonstration that injection is
-correctness rather than optimisation.
+The v0.1 caveat is retired. Reads fail closed *and* are constrained before they
+run, so the two patterns now do the jobs ADR-0008 assigned them: injection makes
+the answer right, redaction catches what injection could not express. The visible
+change is that ordinary browsing came back — `[:find ?t …]`, which post-filtering
+alone had to drop entirely, returns in-scope titles again.
 
 ---
 
@@ -169,9 +170,16 @@ entity columns) would have exposed every §1 hole on the first real query.
 
 ## 9. Deferred by design, listed so they are not rediscovered as bugs
 
-- **Clause injection** — no longer deferred: it is v0.2's pattern 1, on the
-  correctness path. (History: v0.1 called it an optimisation; §1 showed the
-  "correct" half of that claim rested on redaction being complete.)
+- ~~**Clause injection**~~ — **built 2026-08-27**, `src/inject.js`. Not a
+  spliced predicate: a **collection binding**, `[?b ...]`, appended to `:in` with
+  the included ids as an input, so the engine unifies against the set instead of
+  filtering after the fact. Nothing is assembled by string concatenation, and a
+  binding on the variable itself cannot change a query's meaning the way a
+  predicate landing in the wrong `or` branch can. A query the injector cannot
+  read is forwarded untouched — injection only ever narrows, so failing to inject
+  costs completeness, not safety. (History: v0.1 called it an optimisation; §1
+  showed the "correct" half of that claim rested on redaction being complete, and
+  §14 showed a case redaction could not reach at all.)
 - **One graph per proxy.** Confirmed fine by Ethan; other graphs get 403.
 - **No adversarial hardening.** Guardrail, not sandbox — standing posture. The
   proxy is bypassed by unsetting one env var, and the CLI will silently
@@ -254,11 +262,11 @@ facts with verification recipes.
   tests. Also: `apply-outliner-ops` is absent from the server's own
   `write-methods` lock set — never assume that set is the write surface.
 
-## 14. Aggregates bypass the included set
+## 14. Aggregates bypass the included set — **closed 2026-08-27**
 
-Found 2026-08-27 by running queries through the live proxy. An aggregate column
-is classified `AGGREGATE` and passed through, correctly — 99 as a count is not
-node 99 — but there is then no row to drop, so the aggregate is computed over the
+Found by running queries through the live proxy. An aggregate column is
+classified `AGGREGATE` and passed through, correctly — 99 as a count is not node
+99 — but there is then no row to drop, so the aggregate was computed over the
 whole graph:
 
 ```
@@ -266,12 +274,15 @@ whole graph:
 ```
 
 Two distinct problems in one. It is a **wrong answer** to a reasonable question
-long before it is a disclosure: the agent's world is 334 nodes and it is told
+long before it is a disclosure: the agent's world is 334 nodes and it was told
 50,297. And a `count` narrowed by a title predicate is an existence oracle over
 excluded content — slow, but reachable by ordinary cooperative queries, which is
 the line §9's deferred-hardening posture draws.
 
-Post-filtering cannot fix either; there is nothing to filter. Pattern-1 clause
-injection fixes both, because a constrained `?b` makes the count a count of
-included nodes. Listed here rather than folded into §9 because it is the first
-concrete demonstration that injection is correctness, not optimisation.
+Closed by pattern-1 injection (§9), which is the only thing that could: there is
+nothing here for a post-filter to filter. The count now returns 333, and the
+title-narrowed oracle returns nothing.
+
+Recorded as its own section rather than folded into §9 because it is the concrete
+demonstration that injection was correctness and not optimisation — v0.1 had
+filed it under performance.

@@ -7,12 +7,11 @@ Workspace-wide Logseq facts — CLI behaviour, graph names, hard-won gotchas —
 live in the [root CLAUDE.md](../CLAUDE.md), not here. This file covers only
 this project.
 
-## Status: v0.2 built, bar clause injection
+## Status: v0.2 complete
 
 Read [docs/v0.2/MODEL.md](docs/v0.2/MODEL.md) first — it is the agreed model,
-approved by Ethan on 2026-08-27, and the code now matches it everywhere except
-pattern-1 clause injection (RADAR §9), which is the one remaining item. The
-resolved questions:
+approved by Ethan on 2026-08-27, and the code now matches it. The resolved
+questions:
 
 - **Association collapse:** `tags`, `refs`, and `link` are all
   association-bearing; the policy tests their union, which storage folds into
@@ -39,25 +38,28 @@ clarifications; 0002, 0005 and 0006 keep their decisions with pointers repaired.
 captured on a scratch graph; then allowlist flip (§12), scope surgery, redact
 rewrite (§1), write gate (§2).
 
-**Next: pattern-1 clause injection** for `thread-api/q` — constrain the query
-before it runs rather than filtering its result. `pull` stays pattern-2
-permanently; the server expands pull results past the request's selector
-(root CLAUDE.md fact 13). It is owed, not optional: RADAR §14 shows aggregates
-being computed over the whole graph because a `count` leaves no row to drop.
-
-Everything after that is gathered in [docs/v0.3/SCOPE.md](docs/v0.3/SCOPE.md),
-which is a proposal Ethan has not yet ratified.
+**Next is v0.3**, gathered in [docs/v0.3/SCOPE.md](docs/v0.3/SCOPE.md) — the
+themes are ratified in outline, the ordering is not. The config file is the
+most-wanted; observability is the one that makes the next defect cheap.
 
 ## What is true of the code today
 
-Suite green at 86 tests (from 49), and verified end to end against the live
-graph on 2026-08-27: 334 nodes included of 50,297; one search withheld 17,131
-rows; all eight write ops exercised in both directions inside and outside
-`Claude's Workspace`.
+Suite green at 98 tests (from 49), verified end to end against the live graph on
+2026-08-27: 333 nodes included of 50,297; all eight write ops exercised in both
+directions inside and outside `Claude's Workspace`.
 
-Reads fail closed — a column that cannot be proven safe drops its row, with
-provenance tracking so ordinary browsing still works. The read surface is a
-default-deny allowlist. Writes are gated op-by-op against the workspace closure.
+Both filtering patterns are live and do different jobs. **Pattern 1** constrains
+`q` before it runs — a collection binding `[?b ...]` on every entity variable,
+with the included ids as an input — which is the only thing that can make an
+aggregate correct, since a `count` leaves no row to drop. **Pattern 2** judges
+the result on the way back and fails closed; it is the whole mechanism for
+`pull` and the `cli-list-*` family, permanently, because the server expands pull
+results past the request's selector (root CLAUDE.md fact 13). The query analysis
+they share lives in `src/query.js` — they must agree about what a variable *is*,
+and a disagreement is either a leak or a blank result.
+
+The read surface is a default-deny allowlist. Writes are gated op-by-op against
+the workspace closure.
 
 **Run the real thing before believing the suite.** Three defects this project
 has shipped were invisible to a green test run, and each had the same shape: a

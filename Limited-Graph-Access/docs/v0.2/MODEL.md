@@ -319,9 +319,15 @@ Untouched and still wanted: §4 (config as a file), §6 (per-session notices),
 
 ## Open items
 
-1. **Pattern-1 clause injection** for `thread-api/q` — the last item of the
-   code sequence, and the one that demotes post-filtering to a backstop.
+None. **v0.2 is complete as of 2026-08-27** — the ADR rework, the write
+fixtures, and then the code in the agreed order: allowlist flip, scope surgery,
+redact rewrite, write gate, clause injection.
 
-*(Done 2026-08-27: the ADR rework — see Blast radius — the write fixtures,
-which found three ops the gate never knew about, and then the code, in the
-agreed order: allowlist flip, scope surgery, redact rewrite, write gate.)*
+Injection landed as a **collection binding** rather than a spliced predicate:
+`[?b ...]` appended to `:in` with the included ids as an input, so the engine
+unifies against the set instead of filtering afterwards. The query analysis both
+patterns depend on moved to `src/query.js`, since the injector and the redactor
+have to agree about what a variable *is* — a disagreement there is either a leak
+or a blank result.
+
+What is left is v0.3, gathered in [../v0.3/SCOPE.md](../v0.3/SCOPE.md).

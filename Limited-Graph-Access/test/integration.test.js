@@ -99,6 +99,36 @@ live('the same search unscoped returns strictly more', async () => {
     `expected the proxy to withhold something: ${before} unscoped vs ${afterCount} scoped`);
 });
 
+live('an aggregate counts the included set, not the graph', async () => {
+  // RADAR §14, and the case that made clause injection correctness rather than
+  // optimisation. A count has no row for the redactor to drop, so before
+  // injection this returned the whole graph — 50,297 against 334 included. It is
+  // a wrong answer to an ordinary question before it is a disclosure.
+  const q = '[:find (count ?b) :where [?b :block/title ?t]]';
+  const viaProxy = await cli(`query --graph ${config.graph} --timeout-ms 180000 --query '${q}'`);
+  assert.ok(!viaProxy.err, `CLI failed: ${viaProxy.stderr}`);
+
+  const counted = Number((viaProxy.stdout.match(/\[(\d+)\]/) || [])[1]);
+  assert.ok(Number.isFinite(counted), `no count in output: ${viaProxy.stdout.slice(0, 200)}`);
+  assert.ok(counted <= computed.included.size,
+    `counted ${counted} against an included set of ${computed.included.size}`);
+});
+
+live('a value-only projection returns in-scope content rather than nothing', async () => {
+  // The other half of what injection buys. `[:find ?t …]` holds no id to check,
+  // so post-filtering alone drops every row — correct, and useless for the
+  // browsing Ethan asked not to lose. Constraining ?b makes the titles provably
+  // in-scope, so they can come back.
+  const q = '[:find ?t :where [?b :block/title ?t]]';
+  const viaProxy = await cli(`query --graph ${config.graph} --timeout-ms 180000 --query '${q}'`);
+  assert.ok(!viaProxy.err, `CLI failed: ${viaProxy.stderr}`);
+
+  const rows = viaProxy.stdout.split('\n').filter((l) => l.trim().startsWith('['));
+  assert.ok(rows.length > 0, 'the projection should return something');
+  assert.ok(rows.length <= computed.included.size,
+    `${rows.length} rows against an included set of ${computed.included.size}`);
+});
+
 live('a reverse-pull cannot walk out of scope', async () => {
   // The escape ADR-0002 was written around: `pull` traverses edges `:where`
   // never constrained, so a legitimately-scoped page drags in every sibling.

@@ -17,6 +17,7 @@ const cfgModule = require('./config');
 const upstream = require('./upstream');
 const scopeModule = require('./scope');
 const redact = require('./redact');
+const inject = require('./inject');
 const writes = require('./writes');
 
 // Methods that mutate. The db-worker's own write-methods list names 'transact',
@@ -213,13 +214,36 @@ function createProxy(config) {
     }
 
     const included = await currentIncluded();
-    const raw = await upstream.invoke(base, method, args);
+
+    // Pattern 1: constrain the query before it runs, so the graph answers within
+    // the included set rather than the redactor trimming afterwards. This is what
+    // makes an aggregate correct — `(count ?b)` has no row to drop, so filtering
+    // the result can never mend it (RADAR §14). A query the injector cannot
+    // understand is forwarded as it came and left to pattern 2, which is a
+    // completeness loss and not a safety one. ADR-0008.
+    //
+    // args is [repo, [queryForm, ...inputs]]. The bindings go on the end of `:in`
+    // and their values on the end of the inputs, so the caller's own inputs keep
+    // their positions.
+    let sendArgs = args;
+    let queryForm = null;
+    let constrained = new Set();
+    if (pattern === 'query') {
+      queryForm = Array.isArray(args) && Array.isArray(args[1]) ? args[1][0] : null;
+      const injected = inject.constrain(queryForm, included);
+      if (injected.ok) {
+        sendArgs = [args[0], [injected.queryForm, ...args[1].slice(1), ...injected.extraInputs]];
+        constrained = injected.constrained;
+      }
+    }
+
+    const raw = await upstream.invoke(base, method, sendArgs);
 
     let redacted;
     if (pattern === 'query') {
-      // args is [repo, [queryForm, ...inputs]] — the query form drives column analysis.
-      const queryForm = Array.isArray(args) && Array.isArray(args[1]) ? args[1][0] : null;
-      redacted = redact.redactQueryResult(raw, queryForm, included);
+      // Judged against the *original* find spec: the rewrite changed what the
+      // query matches, not what its columns mean.
+      redacted = redact.redactQueryResult(raw, queryForm, included, constrained);
     } else {
       redacted = redact.redactGeneric(raw, included);
     }
