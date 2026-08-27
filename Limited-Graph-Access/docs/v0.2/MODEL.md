@@ -222,15 +222,27 @@ and target positions are verified against `deps/outliner/.../op.cljs`
 (2026-08-27 survey). Targets are uuids, not entity ids — the gate resolves them
 through its own read channel.
 
+The call is `[repo, ops, opts]`; `ops` is a list of `[name, args]` pairs. Every
+op below was **captured from the CLI on 2026-08-27** and kept as a fixture
+(`test/fixtures/outliner-ops.json`), so the positions are evidence and not
+inference. Eight ops arise from ordinary use; v0.1 named four.
+
 | Op | Endpoints checked |
 | --- | --- |
-| `save-block` | the block's own uuid (from the op's transit map) |
+| `save-block` | the block's own uuid — arg 0 is a **map**, `{:block/uuid, :block/title}`, not a uuid |
 | `insert-blocks` | destination (arg 1) |
-| `move-blocks` | **both** — sources (arg 0) and destination (arg 1) |
-| `delete-blocks`, property ops | targets (arg 0) |
+| `move-blocks` | **both** — sources (arg 0, a list) and destination (arg 1) |
+| `delete-blocks` | targets (arg 0, a list) |
+| `batch-set-property`, `batch-remove-property` | targets (arg 0, a list). **Tagging is one of these** — `--update-tags` sets `:block/tags` with the tag's entity id as the value |
+| `delete-page` | target (arg 0, a **bare uuid**, not a list — the one op shaped this way) |
 | `:transact`, `:batch-import-edn` | **denied by name** — raw tx-data and bulk import are escape hatches inside the admitted method; a gate that admits the method without denying these ops is bypassable |
-| `create-page` | **refused** — settled below |
+| `create-page` | **refused** — settled below. It also creates tags (`{:class? true}`), so Claude applies existing tags but creates none |
 | anything unrecognised | refused |
+
+`OP_TARGETS` therefore holds *lists* of argument positions and must tolerate a
+scalar or a list at each. Nested writes need no special case: a `--blocks-file`
+carrying `:block/children` arrives as one `insert-blocks` per node, each
+targeting the uuid minted by the call before it.
 
 **Settled 2026-08-27:** Claude may not move a node out of the workspace. Both
 endpoints of a move must be inside. Ethan's reasoning is not primarily safety —
@@ -305,10 +317,8 @@ reset), §4 (config as a file), §6 (per-session notices), §7 (installability),
 
 ## Open items
 
-1. **Capture real `apply-outliner-ops` payloads** on a scratch graph before
-   touching `writes.js` — the target positions above are source-verified but
-   the CLI's actual encodings are not fixture-backed.
-2. **Then the code**, in this order: allowlist flip, scope surgery, redact
-   rewrite, write-gate fixes, pattern-1 injection.
+1. **The code**, in this order: allowlist flip, scope surgery, redact rewrite,
+   write-gate fixes, pattern-1 injection.
 
-*(The ADR rework is done — 2026-08-27, see Blast radius.)*
+*(Done 2026-08-27: the ADR rework — see Blast radius — and the write fixtures,
+which found three ops the gate never knew about. See RADAR §2.)*

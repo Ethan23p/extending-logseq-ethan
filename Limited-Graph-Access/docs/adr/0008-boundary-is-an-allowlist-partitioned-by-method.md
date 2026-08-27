@@ -79,6 +79,15 @@ Neither half is sound alone. Injection alone returns nodes nobody asked for
 (ADR-0002's verified example). Fail-closed redaction alone withholds so much it
 would train the agent to route around the boundary. The pair is the decision.
 
+**Ratified by Ethan, 2026-08-27**, and worth recording because it trades against
+his most-repeated requirement — that none of this hamper the agent's capacity to
+browse and search. His design doc already answers it: *"if ever the User intended
+to associate a node but forgets, the remedy is as simple as tagging the relevant
+nodes."* The two failure directions are not comparable. Over-redaction is
+self-announcing and costs one tag; a leak is silent and costs the thing this was
+built to prevent. That asymmetry, not caution for its own sake, is why the
+uncertain case drops the row.
+
 ## Consequences
 
 - **Over-redaction becomes a real, expected failure mode**, and the omission

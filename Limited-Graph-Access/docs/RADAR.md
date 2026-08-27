@@ -43,24 +43,43 @@ over-redaction is visible through the notice; leaks are not) plus **pattern-1
 clause injection**, which makes row analysis a backstop rather than the
 mechanism everything rests on. Neither half is sound alone; the pair is.
 
-## 2. The write gate mis-reads two op shapes — fix owed, fixtures first
+## 2. The write gate mis-reads the ops it knows and misses half of them
+
+**Fixtures captured 2026-08-27** — `test/fixtures/outliner-ops.json`, one real
+payload per op, with the command that produced it. The prerequisite is done; the
+fixes are owed, and there are more of them than this section used to claim.
+
+Ordinary CLI use produces **eight** ops. `TARGETED_OPS` (`writes.js:23-28`)
+names four.
 
 - **2a. `move-blocks` checks the destination but not the sources**
   (`writes.js:25`) — an agent can lift any node in the graph into the
-  workspace. v0.2's `OP_TARGETS` index-lists fix this (~5 lines), and the
+  workspace. Confirmed against the fixture: arg 0 is the source list, arg 1 the
+  destination. v0.2's `OP_TARGETS` index-lists fix this (~5 lines), and the
   policy is settled: both endpoints inside, in both directions.
 - **2b. `save-block` is refused unconditionally** (`writes.js:26` +
   `collectUuids` at 142–148, which never reads a transit map) — the agent can
-  create a block in its workspace and never revise it. Fail-closed in
-  direction, wrong in effect; needs a transit-map `:block/uuid` extractor.
+  create a block in its workspace and never revise it. Confirmed: arg 0 is a
+  map, `{:block/uuid …, :block/title …}`, not a uuid. Needs a transit-map
+  extractor.
+- **2c. Three ops are absent and therefore refused** — and one of them matters
+  a great deal for UX. `batch-set-property` and `batch-remove-property` carry
+  every property write, **including tagging**: `--update-tags` compiles to
+  `batch-set-property` on `:block/tags` with the tag's entity id as the value.
+  As built, Claude cannot tag or set a property on its own work. `delete-page`
+  is the third, and it is shaped unlike the others — a **bare uuid** at arg 0
+  where every other op carries a list, so `OP_TARGETS` must tolerate both.
 
-Both are one mistake: a one-index-per-op table applied to ops whose shapes
-differ, assembled by observation with no signal when wrong rather than merely
-incomplete. **Prerequisite:** log raw `apply-outliner-ops` payloads against a
-scratch graph and keep them as fixtures — the op shapes are now
-source-verified (MODEL.md's table) but the CLI's actual encodings are not
-fixture-backed, and `test/writes.test.js` has no `save-block` test at all,
-which is how 2b survived.
+All of it is one mistake: a one-index-per-op table applied to ops whose shapes
+differ, assembled by observation, with no signal when it is wrong rather than
+merely incomplete. `test/writes.test.js` has no `save-block` test at all, which
+is how 2b survived; the fixtures now make the omissions checkable.
+
+One consequence to accept rather than fix: **`create-page` also creates tags**
+(`["creative", {:class? true}]`). Refusing it means Claude cannot create a tag,
+only apply an existing one. Consistent with ADR-0003 — a tag is a node outside
+the workspace — but worth stating plainly, since it is not obvious from the
+command's name.
 
 ## 3. Withheld counters are cumulative, so the notice is wrong after the first
 

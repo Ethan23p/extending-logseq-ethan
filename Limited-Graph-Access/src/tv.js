@@ -27,6 +27,12 @@ function plain(v) {
   if (transit.isKeyword(v)) return ':' + kwName(v);
   if (transit.isSymbol(v)) return v.name ? v.name() : String(v);
 
+  // UUIDs carry no `rep` and are not maps, so without this they fall through to
+  // the identity branch and surface as their internal 64-bit halves — which is
+  // what `apply-outliner-ops` targets are made of. Found while capturing real
+  // write payloads, 2026-08-27.
+  if (transit.isUUID(v)) return v.toString();
+
   // Sets expose their contents via forEach; lists arrive as tagged values
   // carrying a plain array in `rep`. They are not interchangeable.
   if (transit.isSet(v)) {
