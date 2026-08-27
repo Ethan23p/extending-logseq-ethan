@@ -286,3 +286,47 @@ title-narrowed oracle returns nothing.
 Recorded as its own section rather than folded into §9 because it is the concrete
 demonstration that injection was correctness and not optimisation — v0.1 had
 filed it under performance.
+
+---
+
+## 15. Injection silenced the notice on empty results — **closed 2026-08-27**
+
+Found while rehearsing a test run, which is the only way it could have been
+found: it is invisible to the suite and to any single command's output.
+
+Pattern 1 withholds nothing *by construction*. Out-of-scope rows are never
+matched, so `omissions` is zero and `recordWithholding` returned early — no
+notice file, and the PostToolUse hook stayed silent. Before injection the same
+query was post-filtered, dropped rows, and produced a count.
+
+The acute case is the empty result, because the CLI renders it as
+`page-not-found`:
+
+```
+logseq query --query '[:find ?b :where [?b :block/title "<out of scope>"]]'
+  →  (no rows, and before this fix, no notice)
+```
+
+That is the v0.1 failure §8 calls the most expensive one — a redacted read
+reaching the agent as absence — reintroduced by the fix for §14. An agent that
+believes the node does not exist will say so, and Ethan is the one who finds out
+it does.
+
+Closed by a `blankScoped` counter on the notice: a constrained query that comes
+back with no rows at all is reported, and the hook says the query ran against
+the in-scope set rather than reporting a count it cannot have.
+
+Two limits, both deliberate. **Only the empty case is announced** — a line on
+every query is wallpaper within a session, and an agent that has learned to skip
+the line is back to silent filtering (§3 is the same argument). And a
+**partially** shortened result is still unannounced: saying how much was left out
+means running the query unconstrained to compare, which is the work injection
+exists to avoid. An agent can still form a wrong belief about *how many* X exist,
+just not about whether a specific X does.
+
+The near miss worth recording: the first probe used a page title that does not
+exist in the graph at all, and `page-not-found` was read as a scoping failure.
+The genuinely out-of-scope page went through `pull`, was post-filtered, and
+notified correctly all along. **Probe with something you have confirmed exists**,
+or the two indistinguishable outcomes get conflated — which is the very
+confusion this section is about, one level up.

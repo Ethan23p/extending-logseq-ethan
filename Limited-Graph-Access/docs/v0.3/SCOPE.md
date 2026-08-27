@@ -102,6 +102,21 @@ uuid were the same value to it.
 - A script to recreate the scratch graph. It was deleted after the fixtures were
   captured, and recreating it is manual.
 
+### Added 2026-08-27, from rehearsing a test run
+
+Walking through [TESTRUN.md](../TESTRUN.md) as a user rather than as the author
+turned up RADAR §15 — injection had silenced the withholding notice on empty
+results — and two things that belong to §1 and §2 above rather than to a new
+theme:
+
+- **A partially shortened result is still unannounced.** §15 reports the empty
+  case only; an agent can still form a wrong belief about how many X exist. A
+  real fix needs the counterfactual count, which means running the query
+  unconstrained — the work injection exists to avoid. Cheaper answers welcome.
+- **Refusals go to the agent and leave no record for Ethan.** Already §2, but the
+  test run makes it concrete: the only way to know what a session was refused is
+  to have been watching its stderr.
+
 ## Deliberately still out of scope
 
 Unchanged from RADAR §9, restated so v0.3 does not quietly acquire them:

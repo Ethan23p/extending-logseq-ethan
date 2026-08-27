@@ -184,3 +184,33 @@ live('scope is recomputed when the graph changes, not served stale', async () =>
   assert.strictEqual(scopeB.size, scopeA.size, 'recomputation should be deterministic');
   assert.notStrictEqual(proxy.state.maxUpdated, -1, 'the probe value must be refreshed');
 });
+
+live('a constrained query that matches nothing says so', async () => {
+  // Pattern 1 withholds nothing to count: out-of-scope rows are never matched,
+  // so the notice went silent exactly where it is needed — an empty result the
+  // CLI renders as `page-not-found`. Without this the agent reads scope as
+  // absence, which is the v0.1 failure that cost the most time.
+  const fs = require('fs');
+  try { fs.unlinkSync(config.noticePath); } catch (_) { /* already absent */ }
+
+  // A title no in-scope node carries, so the constrained query matches nothing.
+  const q = '[:find ?b :where [?b :block/title "\u2205 not a title in this graph \u2205"]]';
+  await cli(`query --graph ${config.graph} --timeout-ms 180000 --query '${q}'`);
+
+  const notice = JSON.parse(fs.readFileSync(config.noticePath, 'utf8'));
+  assert.strictEqual(notice.blankScoped, 1, 'an empty constrained result should be announced');
+  assert.strictEqual(notice.withheldRows, 0, 'nothing was withheld — there was nothing to withhold');
+});
+
+live('an ordinary in-scope query stays quiet', async () => {
+  // The counterpart, and the reason only the empty case is reported: a line on
+  // every query is wallpaper, and an agent that skips the line is back to
+  // silent filtering.
+  const fs = require('fs');
+  try { fs.unlinkSync(config.noticePath); } catch (_) { /* already absent */ }
+
+  const q = '[:find (count ?b) :where [?b :block/title ?t]]';
+  await cli(`query --graph ${config.graph} --timeout-ms 180000 --query '${q}'`);
+
+  assert.ok(!fs.existsSync(config.noticePath), 'a query that answered in scope should raise no notice');
+});

@@ -12,6 +12,7 @@
 
 const http = require('http');
 const fs = require('fs');
+const transit = require('transit-js');
 
 const cfgModule = require('./config');
 const upstream = require('./upstream');
@@ -38,7 +39,7 @@ function createProxy(config) {
     workspace: null,      // ids writes may target, refreshed with the included set
     inflight: null,       // single-flight guard for recomputation
     lastActivity: Date.now(),
-    withheldSinceNotice: { rows: 0, nodes: 0, calls: 0 },
+    withheldSinceNotice: { rows: 0, nodes: 0, calls: 0, blankScoped: 0 },
   };
 
   async function ensureBaseUrl() {
@@ -91,6 +92,7 @@ function createProxy(config) {
         withheldRows: n.rows,
         withheldNodes: n.nodes,
         calls: n.calls,
+        blankScoped: n.blankScoped,
       }));
     } catch (_) { /* a missing notice must never fail the call */ }
   }
@@ -124,8 +126,34 @@ function createProxy(config) {
     });
   }
 
-  function recordWithholding(omissions) {
-    if (!omissions.rows && !omissions.nodes) return;
+  // How many rows a result holds, across the three containers a query can come
+  // back in. `null` for anything else — a shape we cannot count is not a shape
+  // we should call empty.
+  function rowCount(result) {
+    if (Array.isArray(result)) return result.length;
+    if (transit.isSet(result)) { let n = 0; result.forEach(() => { n += 1; }); return n; }
+    if (transit.isList(result)) return result.rep.length;
+    return null;
+  }
+
+  /**
+   * @param blankScoped a constrained query that came back with no rows at all.
+   *
+   * Pattern 1 withholds nothing, by construction: the rows outside the included
+   * set are never matched, so there is no omission to count and the notice went
+   * silent on the read path that needs it most. `show --page <out of scope>`
+   * became a bare `page-not-found` — the exact "redacted read reads as absence"
+   * failure that cost the most time in v0.1, reintroduced by the fix for RADAR
+   * §14.
+   *
+   * Only the empty result is reported, not every constrained call. A line on
+   * every query is wallpaper within a session, and an agent that has learned to
+   * skip the line is back to silent filtering. A partially shortened result is
+   * still unannounced; saying how much was left out would mean running the query
+   * unconstrained to compare, which is the thing injection exists to avoid.
+   */
+  function recordWithholding(omissions, blankScoped = false) {
+    if (!omissions.rows && !omissions.nodes && !blankScoped) return;
 
     // The counters accumulate across the several calls one CLI invocation makes,
     // then reset for the next. The reset signal is the notice file's absence:
@@ -136,11 +164,12 @@ function createProxy(config) {
     // silent kind. RADAR §3.
     let noticePending = true;
     try { noticePending = fs.existsSync(config.noticePath); } catch (_) { /* assume pending */ }
-    if (!noticePending) state.withheldSinceNotice = { rows: 0, nodes: 0, calls: 0 };
+    if (!noticePending) state.withheldSinceNotice = { rows: 0, nodes: 0, calls: 0, blankScoped: 0 };
 
     state.withheldSinceNotice.rows += omissions.rows;
     state.withheldSinceNotice.nodes += omissions.nodes;
     state.withheldSinceNotice.calls += 1;
+    if (blankScoped) state.withheldSinceNotice.blankScoped += 1;
     writeNotice();
   }
 
@@ -248,7 +277,10 @@ function createProxy(config) {
       redacted = redact.redactGeneric(raw, included);
     }
 
-    recordWithholding(redacted.omissions);
+    recordWithholding(
+      redacted.omissions,
+      constrained.size > 0 && rowCount(redacted.result) === 0,
+    );
 
     return {
       status: 200,

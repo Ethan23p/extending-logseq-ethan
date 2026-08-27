@@ -52,7 +52,22 @@ sessions). Substitute the absolute path to this repo.
 Both hooks return immediately for any command that does not mention `logseq`,
 so matching all Bash calls costs a process spawn and nothing else.
 
+Put these in a settings file scoped to where you want the scoping — not in
+`~/.claude/settings.json`, which would also scope the sessions that develop this
+proxy. See [TESTRUN.md](TESTRUN.md).
+
 ## Verifying it took
+
+```bash
+node tools/snapshot.js path/to/.claude/settings.json
+```
+
+Reports the graph, the proxy, the included count, the contents of the workspace,
+any pending withholding notice, and whether that settings file actually carries
+all three pieces with paths that resolve. It reads the graph *unproxied* on
+purpose — it is a tool for the person, not for the agent.
+
+For the proxy alone:
 
 ```bash
 curl -s http://127.0.0.1:45180/scope-health

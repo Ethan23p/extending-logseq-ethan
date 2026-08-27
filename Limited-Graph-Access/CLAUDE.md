@@ -67,6 +67,11 @@ stand-in more permissive than the dependency it replaced (RADAR §2d is the
 clearest). `tools/capture-ops.js` puts a transparent logging proxy in front of
 the db-worker and is the fastest way to see what the CLI actually sends.
 
+**Rehearse before handing it to someone.** §15 was found by walking through a
+test run as a user rather than as the author, and it is invisible to the suite by
+construction — the notice channel is a side effect no assertion about a result
+can see. [docs/TESTRUN.md](docs/TESTRUN.md) is that walkthrough, written down.
+
 **[docs/RADAR.md](docs/RADAR.md) is the standing list**; closed sections are
 marked rather than deleted. Check it before proposing work — §9 lists gaps that
 are deliberate, not oversights.
@@ -96,8 +101,16 @@ what should cross the boundary — not about mechanism.
 
 ## Wiring note
 
-The two hooks are registered by absolute path in Claude Code settings, and this
-project moved into a subdirectory on 2026-08-27. The paths are now
-`.../Logseq-Tooling/Limited-Graph-Access/bin/ensure-proxy.js` and
-`.../report-withheld.js`. If Logseq calls start failing, check that the
-settings entries were updated — see [docs/INSTALL.md](docs/INSTALL.md).
+**The proxy is not wired into any session that develops it, and should not be.**
+`LOGSEQ_CLI_BASE_URL` applies to everything inheriting the environment, so a
+global setting would scope the sessions that need the unscoped view to check the
+scoped one against. Work in this repo talks to the graph directly.
+
+The one place it *is* wired is the testbed —
+`E:\Hume General\Scoped-Graph-Testbed\.claude\settings.json`, all three pieces,
+absolute paths — for the protocol in [docs/TESTRUN.md](docs/TESTRUN.md).
+`node tools/snapshot.js <settings.json>` reports whether a given settings file
+carries the env var, both hooks, and paths that still resolve. Checking rather
+than assuming is the point: this file claimed for a day that the hooks were
+registered when nothing had them, which is indistinguishable from working until
+an agent is quietly misled.
