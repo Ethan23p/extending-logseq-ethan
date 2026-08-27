@@ -293,9 +293,11 @@ their decisions with pointers repaired.
 - **Rewritten:** the row-analysis half of `redact.js`, condemned by the
   fail-closed decision (RADAR §1) independently of the model. The pull-map
   redactor half survives as the pattern-2 backstop.
-- **Fixed:** `writes.js` — `OP_TARGETS` index lists (~5 lines) and a
-  transit-map uuid extractor for `save-block`. Capture real op payloads as
-  fixtures first.
+- **Fixed:** `writes.js` — done 2026-08-27. `OP_TARGETS` index lists, a
+  transit-map uuid extractor for `save-block`, three ops added, and a
+  `REFUSED_OPS` table naming `:transact` and `:batch-import-edn` rather than
+  leaving them to unrecognised-op fail-closed. The estimate above said ~5 lines
+  and held for the mechanism; the fixtures then found the missing ops.
 - **Tests:** ~321 lines condemned in `scope.test.js`/`redact.test.js` plus
   ~50 in `parity.test.js`; the write and integration suites survive nearly
   whole and need additions, not deletions.
@@ -311,14 +313,15 @@ them inexpressible rather than fixed. §5 is answered by the model. §9's
 clause-injection bullet becomes built. §11 is resolved — the graph was
 re-measured 2026-08-27 and the numbers above are the new baseline.
 
-Untouched and still wanted: §2 (write fixtures before patching), §3 (counter
-reset), §4 (config as a file), §6 (per-session notices), §7 (installability),
-§8 (observability), §10 (coverage).
+Untouched and still wanted: §4 (config as a file), §6 (per-session notices),
+§7 (installability), §8 (observability), §10 (coverage — thinner now, since
+§2's fixture-driven tests took the write half of it).
 
 ## Open items
 
-1. **The code**, in this order: allowlist flip, scope surgery, redact rewrite,
-   write-gate fixes, pattern-1 injection.
+1. **Pattern-1 clause injection** for `thread-api/q` — the last item of the
+   code sequence, and the one that demotes post-filtering to a backstop.
 
-*(Done 2026-08-27: the ADR rework — see Blast radius — and the write fixtures,
-which found three ops the gate never knew about. See RADAR §2.)*
+*(Done 2026-08-27: the ADR rework — see Blast radius — the write fixtures,
+which found three ops the gate never knew about, and then the code, in the
+agreed order: allowlist flip, scope surgery, redact rewrite, write gate.)*

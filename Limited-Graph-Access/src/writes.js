@@ -17,14 +17,38 @@ const edn = require('./edn');
 const tv = require('./tv');
 const upstream = require('./upstream');
 
-// Outliner ops whose target we know how to locate. Anything absent is refused
-// rather than guessed at — this list came from observing real CLI writes, not
-// from documentation, so treat it as incomplete by construction.
-const TARGETED_OPS = {
-  'insert-blocks': 1,   // [blocks, targetUuid, opts]
-  'move-blocks': 1,     // [blockUuids, targetUuid, opts]
-  'save-block': 0,      // [block, opts]
-  'delete-blocks': 0,   // [blockUuids, opts]
+// Where each op carries the nodes it acts on, by argument position.
+//
+// Every entry is backed by a real payload in test/fixtures/outliner-ops.json,
+// captured from the CLI rather than inferred. That matters: the previous table
+// held one index per op and was assembled by watching a few writes, so it
+// checked `move-blocks`'s destination and not its sources, and looked for a uuid
+// where `save-block` puts a map. Positions hold a uuid, a list of them, or a map
+// carrying `:block/uuid` — `collectUuids` handles all three, because the ops
+// genuinely differ.
+const OP_TARGETS = {
+  'insert-blocks': [1],          // [blocks, destination, opts]
+  'move-blocks': [0, 1],         // [sources, destination, opts] — both endpoints
+  'delete-blocks': [0],          // [uuids, opts]
+  'save-block': [0],             // [blockMap, opts] — the uuid is inside the map
+  'batch-set-property': [0],     // [uuids, property, value, opts] — tagging is one of these
+  'batch-remove-property': [0],  // [uuids, property]
+  'delete-page': [0],            // [uuid, opts] — a bare uuid, not a list
+};
+
+// Ops refused by name, each for its own reason. Unrecognised ops are refused
+// too, so this table is about *saying why* — except for the last two, where
+// being explicit is the whole point: they are escape hatches inside the one
+// admitted method, and a gate that let them through by accident today would let
+// them through by design tomorrow. ADR-0003, CLAUDE.md fact 14.
+const REFUSED_OPS = {
+  'create-page': 'creating a page puts a node outside the workspace, and the op ' +
+    'carries no target that could say otherwise. Insert under the workspace ' +
+    'instead, or ask Ethan to create the page. (This also covers creating a tag, ' +
+    'which Logseq models as a page.)',
+  transact: 'this op carries raw transaction data, which can write anywhere in ' +
+    'the graph and cannot be checked against the workspace at all.',
+  'batch-import-edn': 'bulk import bypasses every per-node check this gate makes.',
 };
 
 /**
@@ -106,15 +130,11 @@ async function checkOutlinerOps(args, ctx) {
     const name = transit.isKeyword(op[0]) ? tv.kwName(op[0]) : String(op[0]);
     const opArgs = op[1];
 
-    if (name === 'create-page') {
-      return {
-        allowed: false,
-        reason: `creating a page puts a node outside "${ctx.config.workspaceTargets.join(" or ")}". ` +
-          'Insert under the workspace root instead, or ask Ethan to create the page.',
-      };
+    if (name in REFUSED_OPS) {
+      return { allowed: false, reason: `"${name}" is refused: ${REFUSED_OPS[name]}` };
     }
 
-    if (!(name in TARGETED_OPS)) {
+    if (!(name in OP_TARGETS)) {
       return {
         allowed: false,
         reason: `the outliner operation "${name}" is not one the write gate knows how to check. ` +
@@ -122,26 +142,31 @@ async function checkOutlinerOps(args, ctx) {
       };
     }
 
-    const targetIdx = TARGETED_OPS[name];
-    const target = Array.isArray(opArgs) ? opArgs[targetIdx] : null;
-    const uuids = collectUuids(target);
+    // Every listed position, not just one. `move-blocks` is why: its sources sit
+    // at arg 0 and its destination at arg 1, and checking only the destination
+    // let an agent lift any node in the graph into the workspace. Both endpoints
+    // inside, in both directions — settled 2026-08-27, ADR-0003.
+    for (const idx of OP_TARGETS[name]) {
+      const target = Array.isArray(opArgs) ? opArgs[idx] : null;
+      const uuids = collectUuids(target);
 
-    if (!uuids.length) {
-      return { allowed: false, reason: `"${name}" carried no target this gate could identify` };
-    }
-
-    for (const uuid of uuids) {
-      const id = await ctx.resolve(uuid);
-      if (id === null) {
-        return { allowed: false, reason: `the target of "${name}" could not be resolved to a node` };
+      if (!uuids.length) {
+        return { allowed: false, reason: `"${name}" carried no target this gate could identify` };
       }
-      if (!ctx.workspace.members.has(id)) {
-        return {
-          allowed: false,
-          reason: `writes must land under "${ctx.config.workspaceTargets.join(" or ")}". ` +
-            'Put the content there and Ethan will move it if it belongs elsewhere — ' +
-            'that manual step is deliberate.',
-        };
+
+      for (const uuid of uuids) {
+        const id = await ctx.resolve(uuid);
+        if (id === null) {
+          return { allowed: false, reason: `the target of "${name}" could not be resolved to a node` };
+        }
+        if (!ctx.workspace.members.has(id)) {
+          return {
+            allowed: false,
+            reason: `writes must land under "${ctx.config.workspaceTargets.join(" or ")}". ` +
+              'Put the content there and Ethan will move it if it belongs elsewhere — ' +
+              'that manual step is deliberate.',
+          };
+        }
       }
     }
   }
@@ -149,12 +174,32 @@ async function checkOutlinerOps(args, ctx) {
   return { allowed: true };
 }
 
+/**
+ * The uuids an argument names, whatever container it arrived in.
+ *
+ * A map contributes its own `:block/uuid` and nothing else — deliberately no
+ * recursion into its values. `save-block`'s argument is a block map that also
+ * carries `:block/page`, `:block/parent` and friends, and harvesting uuids out of
+ * those would check nodes the op is not writing to. A map with no `:block/uuid`
+ * yields nothing, which the caller reads as "no identifiable target" and refuses.
+ */
 function collectUuids(v, acc = []) {
   if (v === null || v === undefined) return acc;
   const s = uuidString(v);
   if (s) { acc.push(v); return acc; }
   if (Array.isArray(v)) { for (const item of v) collectUuids(item, acc); return acc; }
+  if (transit.isMap(v)) {
+    let own = null;
+    v.forEach((val, key) => {
+      if (transit.isKeyword(key) && tv.kwName(key) === 'block/uuid') own = val;
+    });
+    if (own !== null && uuidString(own)) acc.push(own);
+    return acc;
+  }
   return acc;
 }
 
-module.exports = { workspaceClosure, checkOutlinerOps, resolveUuid, uuidString, TARGETED_OPS };
+module.exports = {
+  workspaceClosure, checkOutlinerOps, resolveUuid, uuidString, collectUuids,
+  OP_TARGETS, REFUSED_OPS,
+};

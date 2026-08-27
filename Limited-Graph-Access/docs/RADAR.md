@@ -5,16 +5,16 @@ have to rediscover them. Ordered by what most constrains the next iteration.
 Section numbers are stable — MODEL.md and the ADRs cite them — so a resolved
 section is marked **closed** rather than deleted.
 
-**Status 2026-08-27:** the [v0.2 model](v0.2/MODEL.md) is agreed, the graph has
-been re-measured (§11 closed), and two review passes — one over the code, one
-over the Logseq source — added §12–§13. The ADRs have since been reworked
-(0007 policy, 0008 boundary), so the remaining sequence is: write fixtures
-(§2), then code, starting with §12.
+**Status 2026-08-27:** the [v0.2 model](v0.2/MODEL.md) is agreed, the ADRs were
+reworked to match (0007 policy, 0008 boundary), and the code has followed in the
+agreed order — allowlist flip (§12), scope surgery, redaction rewrite (§1),
+write gate (§2). Suite at 85 tests from 49. **Pattern-1 clause injection (§9) is
+the one item of the sequence still owed.**
 
-The v0.1 claim still needs qualifying: the proxy works, and reads are redacted
-correctly *for the query shapes the tests exercise*. Fix §1 (via v0.2's
-fail-closed rework) before relying on the boundary — the graph is now
-organised, so the holes are no longer theoretical.
+The v0.1 caveat is retired: reads now fail closed rather than being correct only
+for the query shapes the tests exercise. Injection would make post-filtering a
+genuine backstop rather than the load-bearing mechanism, which is the remaining
+gap between "the boundary holds" and "the boundary holds cheaply".
 
 ---
 
@@ -46,42 +46,47 @@ collection spec, which is also how 1b survived.
 Injection remains owed (§9) and would demote this to a genuine backstop. It is no
 longer load-bearing for correctness.
 
-## 2. The write gate mis-reads the ops it knows and misses half of them
+## 2. The write gate mis-read the ops it knew and missed half of them — **closed 2026-08-27**
 
-**Fixtures captured 2026-08-27** — `test/fixtures/outliner-ops.json`, one real
-payload per op, with the command that produced it. The prerequisite is done; the
-fixes are owed, and there are more of them than this section used to claim.
+Ordinary CLI use produces **eight** ops. `TARGETED_OPS` named four, and got two
+of those wrong:
 
-Ordinary CLI use produces **eight** ops. `TARGETED_OPS` (`writes.js:23-28`)
-names four.
+- **2a. `move-blocks` checked the destination but not the sources** — an agent
+  could lift any node in the graph into the workspace, and then read it, since
+  the workspace is an inclusion seed. Arg 0 is the source list, arg 1 the
+  destination.
+- **2b. `save-block` was refused unconditionally** — `collectUuids` never read a
+  transit map, and arg 0 is `{:block/uuid …, :block/title …}`, not a uuid. The
+  agent could create a block in its workspace and never revise it.
+- **2c. Three ops were absent and therefore refused**, one of them mattering a
+  great deal for UX: `batch-set-property` and `batch-remove-property` carry every
+  property write, **including tagging** (`--update-tags` compiles to
+  `batch-set-property` on `:block/tags`). Claude could not tag its own work.
+  `delete-page` is the third and is shaped unlike the others — a **bare uuid**
+  where every other op carries a list.
 
-- **2a. `move-blocks` checks the destination but not the sources**
-  (`writes.js:25`) — an agent can lift any node in the graph into the
-  workspace. Confirmed against the fixture: arg 0 is the source list, arg 1 the
-  destination. v0.2's `OP_TARGETS` index-lists fix this (~5 lines), and the
-  policy is settled: both endpoints inside, in both directions.
-- **2b. `save-block` is refused unconditionally** (`writes.js:26` +
-  `collectUuids` at 142–148, which never reads a transit map) — the agent can
-  create a block in its workspace and never revise it. Confirmed: arg 0 is a
-  map, `{:block/uuid …, :block/title …}`, not a uuid. Needs a transit-map
-  extractor.
-- **2c. Three ops are absent and therefore refused** — and one of them matters
-  a great deal for UX. `batch-set-property` and `batch-remove-property` carry
-  every property write, **including tagging**: `--update-tags` compiles to
-  `batch-set-property` on `:block/tags` with the tag's entity id as the value.
-  As built, Claude cannot tag or set a property on its own work. `delete-page`
-  is the third, and it is shaped unlike the others — a **bare uuid** at arg 0
-  where every other op carries a list, so `OP_TARGETS` must tolerate both.
+All of it was one mistake: a one-index-per-op table applied to ops whose shapes
+differ, assembled by observation, with no signal when it was wrong rather than
+merely incomplete.
 
-All of it is one mistake: a one-index-per-op table applied to ops whose shapes
-differ, assembled by observation, with no signal when it is wrong rather than
-merely incomplete. `test/writes.test.js` has no `save-block` test at all, which
-is how 2b survived; the fixtures now make the omissions checkable.
+Closed by `test/fixtures/outliner-ops.json` (one real payload per op, with the
+command that produced it) and then `OP_TARGETS`, whose values are *lists* of
+argument positions and whose `collectUuids` reads scalars, lists and maps —
+because the ops genuinely differ and pretending otherwise is what caused this.
+A `REFUSED_OPS` table now names `create-page`, `:transact` and
+`:batch-import-edn` with a reason each, so the two escape hatches (§13) are
+refused by decision rather than by unrecognised-op accident.
 
-One consequence to accept rather than fix: **`create-page` also creates tags**
-(`["creative", {:class? true}]`). Refusing it means Claude cannot create a tag,
-only apply an existing one. Consistent with ADR-0003 — a tag is a node outside
-the workspace — but worth stating plainly, since it is not obvious from the
+The tests replay the captured transit bytes rather than synthetic ops — each
+admitted op asserted in both directions, plus the two discriminating cases
+(a `move-blocks` source outside a permitted destination; a uuid nested in a
+map). `test/writes.test.js` went 8 → 28 tests, and had no `save-block` test at
+all before, which is how 2b survived.
+
+One consequence accepted rather than fixed: **`create-page` also creates tags**
+(`["creative", {:class? true}]`). Refusing it means Claude can apply an existing
+tag but not create one. Consistent with ADR-0003 — a tag is a node outside the
+workspace — but worth stating plainly, since it is not obvious from the
 command's name.
 
 ## 3. Withheld counters are cumulative — **closed 2026-08-27**
@@ -166,8 +171,9 @@ this section can say. Still wanted, v0.2-adjusted:
   and scalar specs, ref attributes in value position, aggregates, pull inside
   `:find`) — under fail-closed semantics these assert over-redaction, which is
   cheap to state and hard to get wrong.
-- One test per `OP_TARGETS` entry, both directions, from real fixtures (§2) —
-  including explicit refusal of the `:transact` and `:batch-import-edn` ops.
+- ~~One test per `OP_TARGETS` entry, both directions, from real fixtures~~ —
+  done with §2, including explicit refusal of `:transact` and
+  `:batch-import-edn`.
 - The parity and integration suites skip themselves when the graph is
   unreachable; a green run that tested nothing looks like a green run. No CI.
 - The scratch graph used for write verification was deleted; recreating it is

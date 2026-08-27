@@ -7,11 +7,12 @@ Workspace-wide Logseq facts — CLI behaviour, graph names, hard-won gotchas —
 live in the [root CLAUDE.md](../CLAUDE.md), not here. This file covers only
 this project.
 
-## Status: v0.2 agreed and documented; code is still v0.1
+## Status: v0.2 built, bar clause injection
 
-**The code does not match the intended model.** Read
-[docs/v0.2/MODEL.md](docs/v0.2/MODEL.md) first — it is the agreed target,
-approved by Ethan on 2026-08-27 with the open questions resolved:
+Read [docs/v0.2/MODEL.md](docs/v0.2/MODEL.md) first — it is the agreed model,
+approved by Ethan on 2026-08-27, and the code now matches it everywhere except
+pattern-1 clause injection (RADAR §9), which is the one remaining item. The
+resolved questions:
 
 - **Association collapse:** `tags`, `refs`, and `link` are all
   association-bearing; the policy tests their union, which storage folds into
@@ -34,26 +35,25 @@ carries the policy (superseding 0004, which is kept as a marked record) and
 reworded and renamed off "tag-scoped"; 0003 absorbed the settled write
 clarifications; 0002, 0005 and 0006 keep their decisions with pointers repaired.
 
-**Remaining sequence, in order:**
+**Done 2026-08-27**, in the agreed order: the ADR rework; write fixtures
+captured on a scratch graph; then allowlist flip (§12), scope surgery, redact
+rewrite (§1), write gate (§2).
 
-1. **Capture real `apply-outliner-ops` payloads** as fixtures on a scratch
-   graph (RADAR §2) — before touching `writes.js`.
-2. **Rework the code**, in this order: allowlist flip (RADAR §12, cheapest
-   fail-closed win), scope surgery, redact rewrite, write-gate fixes,
-   pattern-1 injection. Per-module verdicts are in MODEL.md's blast radius.
+**Next: pattern-1 clause injection** for `thread-api/q` — constrain the query
+before it runs rather than filtering its result. `pull` stays pattern-2
+permanently; the server expands pull results past the request's selector
+(root CLAUDE.md fact 13).
 
-Do not patch v0.1 defects that v0.2 dissolves — see "Radar sections this
-closes" in MODEL.md for which ones those are.
+## What is true of the code today
 
-## What is true of the code today (v0.1)
+Suite green at 85 tests (from 49). Reads fail closed: a column that cannot be
+proven safe drops its row, with provenance tracking so ordinary browsing still
+works. The read surface is a default-deny allowlist. Writes are gated op-by-op
+against the workspace closure, from captured fixtures rather than observation.
 
-Built, suite green as of 2026-08-26 (27 unit tests, 49 total) — but the review
-passes found redaction holes, two write-gate defects, and a
-forwarded-by-default read surface that the tests do not cover.
 **[docs/RADAR.md](docs/RADAR.md) is the standing list**; closed sections are
-marked rather than deleted, and §12–§13 are new as of 2026-08-27. Check the
-radar before proposing work — §9 lists gaps that are deliberate, not
-oversights.
+marked rather than deleted. Check it before proposing work — §9 lists gaps that
+are deliberate, not oversights.
 
 Orientation: [docs/VIABILITY.md](docs/VIABILITY.md) for the argument (why the
 proxy, what was measured, what was ruled out), [CONTEXT.md](CONTEXT.md) for

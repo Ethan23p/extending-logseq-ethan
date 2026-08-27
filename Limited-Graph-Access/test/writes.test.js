@@ -1,17 +1,23 @@
 'use strict';
 
-// The write rule (ADR-0003). Synthetic ops throughout — no graph is written to.
+// The write rule (ADR-0003). No graph is written to.
 //
-// The op shapes here were captured from real CLI writes against a disposable
-// scratch graph, not taken from documentation: `logseq upsert block` goes through
+// Two halves. The second is driven from `fixtures/outliner-ops.json` — the raw
+// transit bytes of one real CLI write per op, replayed through the gate exactly
+// as they arrived on the wire. That matters more than it sounds: every defect
+// this suite missed was a shape mismatch, and a synthetic op is an op whose shape
+// the author already believed. `logseq upsert block` goes through
 // `thread-api/apply-outliner-ops`, not `thread-api/transact` as the db-worker's
 // own write-methods list would suggest.
 
 const { test } = require('node:test');
 const assert = require('node:assert');
+const fs = require('fs');
+const path = require('path');
 const transit = require('transit-js');
 
 const writes = require('../src/writes');
+const upstream = require('../src/upstream');
 
 const IN_WORKSPACE = '30df186f-6698-40c6-8a7e-2a2cce1ed333';
 const OUTSIDE = '6a8e2cbd-ae06-4c1a-b9c5-d600e368ad29';
@@ -89,4 +95,116 @@ test('a move out of the workspace is refused', async () => {
   const v = await writes.checkOutlinerOps(
     ops('move-blocks', [[transit.uuid(IN_WORKSPACE)], transit.uuid(OUTSIDE), transit.map()]), ctx);
   assert.strictEqual(v.allowed, false);
+});
+
+test('the escape hatches inside apply-outliner-ops are refused by name', async () => {
+  // `:transact` takes raw tx-data and `:batch-import-edn` takes a whole graph;
+  // either one turns the single admitted write method into an unrestricted one.
+  // Unrecognised-op fail-closed would already stop them, but "refused by accident"
+  // is one op-table addition away from "not refused at all". CLAUDE.md fact 14.
+  for (const name of ['transact', 'batch-import-edn']) {
+    const v = await writes.checkOutlinerOps(ops(name, [[]]), ctx);
+    assert.strictEqual(v.allowed, false);
+    assert.match(v.reason, /is refused:/, `${name} must be refused by name, not by omission`);
+  }
+});
+
+// --- replayed from real captured payloads ---
+
+const FIXTURES = JSON.parse(
+  fs.readFileSync(path.join(__dirname, 'fixtures', 'outliner-ops.json'), 'utf8'));
+
+/** The `apply-outliner-ops` arguments of a captured op, decoded from the wire. */
+const captured = (op) => {
+  const f = FIXTURES.find((x) => x.op === op);
+  assert.ok(f, `no fixture for ${op} — recapture with tools/capture-ops.js`);
+  return upstream.reader.read(f.argsTransit);
+};
+
+/** A ctx that resolves every uuid it is handed to the same node. */
+const resolvingAllTo = (id) => ({
+  config,
+  workspace: { members: new Set([11]), missing: false },
+  resolve: async () => id,
+});
+const allInside = resolvingAllTo(11);
+const allOutside = resolvingAllTo(999);
+
+// Every op the gate admits, and the one it does not. Kept as a literal rather
+// than derived from OP_TARGETS: a table that tests itself agrees with itself.
+const ADMITTED = [
+  ':insert-blocks', ':save-block', ':move-blocks', ':delete-blocks',
+  ':batch-set-property', ':batch-remove-property', ':delete-page',
+];
+
+for (const op of ADMITTED) {
+  test(`${op} is allowed when its targets are inside the workspace`, async () => {
+    const v = await writes.checkOutlinerOps(captured(op), allInside);
+    assert.strictEqual(v.allowed, true, v.reason);
+  });
+
+  test(`${op} is refused when its targets are outside`, async () => {
+    const v = await writes.checkOutlinerOps(captured(op), allOutside);
+    assert.strictEqual(v.allowed, false, `${op} escaped the workspace`);
+    assert.match(v.reason, /Claude's Workspace/);
+  });
+}
+
+test('the captured create-page is refused', async () => {
+  const v = await writes.checkOutlinerOps(captured(':create-page'), allInside);
+  assert.strictEqual(v.allowed, false, 'even with everything resolving inside');
+});
+
+test('move-blocks checks its sources, not only its destination', async () => {
+  // RADAR §2a. The old table held one index per op and pointed at arg 1, so a
+  // move whose destination was the workspace passed however far outside the
+  // sources came from — an agent could lift any node in the graph into its own
+  // workspace and then read it.
+  const SOURCE = '63f042bb-af95-4f82-894f-b7258036d2a0';   // arg 0, from the fixture
+  const DEST = '6a909fa7-4590-4a09-a4cf-cce00a175a2a';     // arg 1
+
+  const v = await writes.checkOutlinerOps(captured(':move-blocks'), {
+    config,
+    workspace: { members: new Set([11]), missing: false },
+    resolve: async (u) => (writes.uuidString(u) === DEST ? 11 : 999),
+  });
+  assert.strictEqual(v.allowed, false, 'a source outside the workspace must sink the move');
+
+  // And the mirror: dragging workspace content out is refused too.
+  const out = await writes.checkOutlinerOps(captured(':move-blocks'), {
+    config,
+    workspace: { members: new Set([11]), missing: false },
+    resolve: async (u) => (writes.uuidString(u) === SOURCE ? 11 : 999),
+  });
+  assert.strictEqual(out.allowed, false);
+});
+
+test('save-block carries its uuid inside a map, and the gate finds it', async () => {
+  // RADAR §2b. `collectUuids` only understood scalars and arrays, so every
+  // save-block looked target-less and was refused — the agent could create a
+  // block in its own workspace and then never revise it.
+  const args = captured(':save-block');
+  const [, ops_] = args;
+  const found = writes.collectUuids(ops_[0][1][0]).map(writes.uuidString);
+  assert.deepStrictEqual(found, ['f7c01441-fede-4927-8b22-406a5e4df5fc']);
+});
+
+test('a block map contributes only its own uuid, not its neighbours', async () => {
+  // Deliberately no recursion into map values: a save-block argument also names
+  // :block/page and :block/parent, and checking those would gate the write on
+  // nodes it is not writing to.
+  const m = transit.map();
+  m.set(transit.keyword('block/uuid'), transit.uuid(IN_WORKSPACE));
+  const page = transit.map();
+  page.set(transit.keyword('block/uuid'), transit.uuid(OUTSIDE));
+  m.set(transit.keyword('block/page'), page);
+
+  assert.deepStrictEqual(writes.collectUuids(m).map(writes.uuidString), [IN_WORKSPACE]);
+});
+
+test('a map with no uuid is a target the gate cannot identify', async () => {
+  const v = await writes.checkOutlinerOps(
+    ops('save-block', [block('a revision of nothing in particular'), transit.map()]), ctx);
+  assert.strictEqual(v.allowed, false);
+  assert.match(v.reason, /no target/);
 });
