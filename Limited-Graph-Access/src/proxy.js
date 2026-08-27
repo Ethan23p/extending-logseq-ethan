@@ -134,14 +134,21 @@ function createProxy(config) {
   async function handleInvoke(payload) {
     const { method, argsTransit } = payload;
 
-    if (config.refusedMethods.has(method)) {
+    // Default-deny. Anything neither a known write nor a listed read is refused
+    // before it reaches the graph — a method this proxy has never seen has no
+    // filtering pattern, and forwarding it unfiltered was v0.1's deepest
+    // fail-open. ADR-0008.
+    const pattern = config.readMethods.get(method);
+    if (!pattern && !WRITE_METHODS.has(method)) {
       return {
         status: 403,
         body: {
           ok: false,
           error: `${method} is not available through the scoped proxy. ` +
-            'It returns bulk graph data with no per-node structure to filter. ' +
-            'Ask Ethan if you need a scoped export.',
+            'Only the reads the CLI itself makes are forwarded, and this is not ' +
+            'one of them — either it returns bulk graph data with no per-node ' +
+            'structure to filter, or it is new and nobody has decided yet. ' +
+            'Ask Ethan if you need it.',
         },
       };
     }
@@ -153,9 +160,24 @@ function createProxy(config) {
     // otherwise be forwarded and fail with an opaque "repo does not match bound
     // repo" — and worse, a second graph is a second body of content this scope
     // set knows nothing about. Refuse explicitly.
+    //
+    // A call whose repo is missing or is not a string used to fall straight
+    // through this check — the guard disarmed itself on exactly the malformed
+    // input it exists to catch. It now refuses, for the same reason the method
+    // table does: an unrecognised shape has no policy, so it does not proceed.
     const repo = Array.isArray(args) ? args[0] : null;
     const expectedRepo = `logseq_db_${config.graph}`;
-    if (typeof repo === 'string' && repo !== expectedRepo) {
+    if (typeof repo !== 'string') {
+      return {
+        status: 403,
+        body: {
+          ok: false,
+          error: `the scoped proxy could not tell which graph "${method}" targets, ` +
+            'so it cannot apply a policy to the result. Refused rather than guessed at.',
+        },
+      };
+    }
+    if (repo !== expectedRepo) {
       return {
         status: 403,
         body: {
@@ -182,7 +204,7 @@ function createProxy(config) {
     const raw = await upstream.invoke(base, method, args);
 
     let redacted;
-    if (method === 'thread-api/q') {
+    if (pattern === 'query') {
       // args is [repo, [queryForm, ...inputs]] — the query form drives column analysis.
       const queryForm = Array.isArray(args) && Array.isArray(args[1]) ? args[1][0] : null;
       redacted = redact.redactQueryResult(raw, queryForm, scope);

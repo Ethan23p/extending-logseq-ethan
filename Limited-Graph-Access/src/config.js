@@ -31,17 +31,37 @@ const DEFAULTS = {
   // to surface. The proxy cannot reach the CLI's stderr itself.
   noticePath: (process.env.TEMP || '/tmp') + '/logseq-scope-notice.json',
 
-  // thread-api methods that return bulk data with no per-node structure worth
-  // redacting. Refused rather than filtered — "the whole graph minus 49,000
-  // nodes" is not a coherent operation. ADR-0002 / VIABILITY §3.
-  refusedMethods: new Set([
-    'thread-api/export-db-binary',
-    'thread-api/export-edn',
-    'thread-api/export-get-all-page->content',
-    'thread-api/export-get-debug-datoms',
-    'thread-api/datoms',
-    'thread-api/get-initial-data',
-    'thread-api/build-graph',
+  // The read surface, default-deny: a method absent from this table is refused.
+  // ADR-0008.
+  //
+  // Every entry was observed in a capture of the CLI's own read commands
+  // (2026-08-27) — `list`, `search`, `show`, `query`, `graph info` — so
+  // default-deny costs no capability the CLI actually offers. The value names
+  // which filtering pattern applies:
+  //
+  //   'query'  — constrain the request, then check the rows that come back
+  //   'result' — filter the response; the request has no place to put a policy
+  //
+  // A method that shows up later fails loudly and gets a decision, which is the
+  // whole point of the flip. Bulk methods (`datoms`, the `export-*` family,
+  // `get-initial-data`, `build-graph`) are absent deliberately: "the whole graph
+  // minus 49,000 nodes" is not a coherent operation. So is `validate-db`, which
+  // is maintenance rather than browsing and reports over the entire graph.
+  readMethods: new Map([
+    ['thread-api/q', 'query'],
+    ['thread-api/pull', 'result'],
+    ['thread-api/cli-list-pages', 'result'],
+    ['thread-api/cli-list-tags', 'result'],
+    ['thread-api/cli-list-properties', 'result'],
+    ['thread-api/cli-list-tasks', 'result'],
+    ['thread-api/cli-list-nodes', 'result'],
+    ['thread-api/cli-list-assets', 'result'],
+    ['thread-api/get-block-refs', 'result'],
+    // Not seen in the capture — `show --page-hierarchy` went through `pull` —
+    // but it is a bounded, node-shaped read of the same family as get-block-refs.
+    // Listed so a path we did not exercise does not fail; drop it if it stays
+    // unused.
+    ['thread-api/get-block-parents', 'result'],
   ]),
 };
 
