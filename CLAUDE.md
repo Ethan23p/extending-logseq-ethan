@@ -123,3 +123,23 @@ taking it on faith.
    calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
    must cover both.
    *Verify:* `cat /c/Users/Ethan/bin/logseq`.
+
+13. **`thread-api/pull` results are expanded server-side past your selector.**
+   `with-parent` (`deps/db/.../common/initial_data.cljs:61-77`) unconditionally
+   adds `:block/parent` and re-pulls every `:block/refs` target with a full
+   `[*]` selector after your pattern is honoured. Constraining the request can
+   never bound what a pull returns; anything filtering pulls must filter the
+   *result*.
+   *Verify:* pull a node with a minimal selector like `[:block/title]` and
+   check the response for expanded refs maps you never asked for.
+
+14. **`apply-outliner-ops` hides a raw-transact escape hatch, and is not in the
+   server's `write-methods` set.** The op vocabulary
+   (`deps/outliner/.../op.cljs:285-400`) includes a `:transact` op taking raw
+   tx-data and a `:batch-import-edn` op; any write gate admitting the method
+   must deny those ops by name. Separately, `write-methods` in
+   `db_worker_node.cljs:228-236` covers the file lock only — it is not the
+   write surface, and `apply-outliner-ops` (the CLI's only write path) is
+   absent from it.
+   *Verify:* read the op registry in `op.cljs` and the `write-methods` set;
+   neither is documented in `--help` or `skill show`.

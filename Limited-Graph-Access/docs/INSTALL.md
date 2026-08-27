@@ -82,8 +82,11 @@ env -u LOGSEQ_CLI_BASE_URL logseq query --graph Logseq-DB-Aurelius --query '...'
 
 ## Changing the policy
 
-`src/config.js`. `allowTags` and `denyTags` are matched by tag title,
-`denyNodes` by entity id. The proxy recomputes on the next call after
+`src/config.js`. This describes the **v0.1 code as it runs today**; the names
+change in the v0.2 rework (`allowTags`/`denyTags` → `inclusionTargets`/
+`exclusionTargets`, `denyNodes` deleted — see
+[v0.2/MODEL.md](v0.2/MODEL.md)). `allowTags` and `denyTags` are matched by
+node title, `denyNodes` by entity id. The proxy recomputes on the next call after
 `:block/updated-at` moves, so a re-tag in the app takes effect without a
 restart — but a *config* change needs the proxy killed, since it is read once
 at startup.
