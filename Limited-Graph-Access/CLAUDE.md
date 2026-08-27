@@ -42,14 +42,28 @@ rewrite (§1), write gate (§2).
 **Next: pattern-1 clause injection** for `thread-api/q` — constrain the query
 before it runs rather than filtering its result. `pull` stays pattern-2
 permanently; the server expands pull results past the request's selector
-(root CLAUDE.md fact 13).
+(root CLAUDE.md fact 13). It is owed, not optional: RADAR §14 shows aggregates
+being computed over the whole graph because a `count` leaves no row to drop.
+
+Everything after that is gathered in [docs/v0.3/SCOPE.md](docs/v0.3/SCOPE.md),
+which is a proposal Ethan has not yet ratified.
 
 ## What is true of the code today
 
-Suite green at 85 tests (from 49). Reads fail closed: a column that cannot be
-proven safe drops its row, with provenance tracking so ordinary browsing still
-works. The read surface is a default-deny allowlist. Writes are gated op-by-op
-against the workspace closure, from captured fixtures rather than observation.
+Suite green at 86 tests (from 49), and verified end to end against the live
+graph on 2026-08-27: 334 nodes included of 50,297; one search withheld 17,131
+rows; all eight write ops exercised in both directions inside and outside
+`Claude's Workspace`.
+
+Reads fail closed — a column that cannot be proven safe drops its row, with
+provenance tracking so ordinary browsing still works. The read surface is a
+default-deny allowlist. Writes are gated op-by-op against the workspace closure.
+
+**Run the real thing before believing the suite.** Three defects this project
+has shipped were invisible to a green test run, and each had the same shape: a
+stand-in more permissive than the dependency it replaced (RADAR §2d is the
+clearest). `tools/capture-ops.js` puts a transparent logging proxy in front of
+the db-worker and is the fastest way to see what the CLI actually sends.
 
 **[docs/RADAR.md](docs/RADAR.md) is the standing list**; closed sections are
 marked rather than deleted. Check it before proposing work — §9 lists gaps that

@@ -5,16 +5,21 @@ have to rediscover them. Ordered by what most constrains the next iteration.
 Section numbers are stable — MODEL.md and the ADRs cite them — so a resolved
 section is marked **closed** rather than deleted.
 
+The open sections are gathered and grouped in
+[v0.3/SCOPE.md](v0.3/SCOPE.md); this file stays the per-defect record.
+
 **Status 2026-08-27:** the [v0.2 model](v0.2/MODEL.md) is agreed, the ADRs were
 reworked to match (0007 policy, 0008 boundary), and the code has followed in the
 agreed order — allowlist flip (§12), scope surgery, redaction rewrite (§1),
-write gate (§2). Suite at 85 tests from 49. **Pattern-1 clause injection (§9) is
-the one item of the sequence still owed.**
+write gate (§2). Suite at 86 tests from 49, and the whole thing was then driven
+end to end against the live graph — which is how §2d and §14 were found.
+**Pattern-1 clause injection (§9) is the one item of the sequence still owed.**
 
 The v0.1 caveat is retired: reads now fail closed rather than being correct only
-for the query shapes the tests exercise. Injection would make post-filtering a
-genuine backstop rather than the load-bearing mechanism, which is the remaining
-gap between "the boundary holds" and "the boundary holds cheaply".
+for the query shapes the tests exercise. What replaces it is narrower and named:
+§14 — aggregates are computed over the whole graph, because a `count` has no row
+to drop. Injection closes it, which is the demonstration that injection is
+correctness rather than optimisation.
 
 ---
 
@@ -248,3 +253,25 @@ facts with verification recipes.
   accident (unrecognised-op fail-closed); v0.2 refuses them by decision, with
   tests. Also: `apply-outliner-ops` is absent from the server's own
   `write-methods` lock set — never assume that set is the write surface.
+
+## 14. Aggregates bypass the included set
+
+Found 2026-08-27 by running queries through the live proxy. An aggregate column
+is classified `AGGREGATE` and passed through, correctly — 99 as a count is not
+node 99 — but there is then no row to drop, so the aggregate is computed over the
+whole graph:
+
+```
+[:find (count ?b) :where [?b :block/title ?t]]   → 50297, against 334 included
+```
+
+Two distinct problems in one. It is a **wrong answer** to a reasonable question
+long before it is a disclosure: the agent's world is 334 nodes and it is told
+50,297. And a `count` narrowed by a title predicate is an existence oracle over
+excluded content — slow, but reachable by ordinary cooperative queries, which is
+the line §9's deferred-hardening posture draws.
+
+Post-filtering cannot fix either; there is nothing to filter. Pattern-1 clause
+injection fixes both, because a constrained `?b` makes the count a count of
+included nodes. Listed here rather than folded into §9 because it is the first
+concrete demonstration that injection is correctness, not optimisation.
