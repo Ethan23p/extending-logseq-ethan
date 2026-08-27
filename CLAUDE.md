@@ -2,22 +2,18 @@
 
 Workspace for building Logseq extensions against the local DB graph.
 
-## Current work
+This directory holds several independent efforts. Everything below this section
+is workspace-wide: it applies to any work against the graph, not to one project.
 
-Partitioning the graph so agents read only creative content. The scoping proxy
-is **built, and the suite is green** as of 2026-08-26 — but a review pass that
-same day found three confirmed redaction holes and two write-gate defects that
-the tests do not cover. Ethan has not yet tagged the graph.
-**[docs/RADAR.md](docs/RADAR.md) §1–§3 is the fix-first list**, each with a
-runnable repro; §1 wants fixing before the graph is tagged. Start at
-[docs/VIABILITY.md](docs/VIABILITY.md) for the argument and
-[docs/INSTALL.md](docs/INSTALL.md) for wiring. Check the radar before proposing
-work — §9 lists gaps that are deliberate, not oversights. Vocabulary in
-[CONTEXT.md](CONTEXT.md); decisions in [docs/adr/](docs/adr/).
+## Projects
 
-Posture is *guardrail, not sandbox*: the target is that scoped access is the
-easiest path for a cooperating agent. Security hardening is deliberately
-deferred — do not design for an adversarial Claude.
+- **[Limited-Graph-Access/](Limited-Graph-Access/)** — giving AI agents access to
+  only the creative parts of the graph. A scoping proxy plus two Claude Code
+  hooks. Read [Limited-Graph-Access/CLAUDE.md](Limited-Graph-Access/CLAUDE.md)
+  before touching anything in that directory; it is mid-transition from v0.1 to
+  v0.2 and the code does not currently match the intended model.
+
+New Logseq work gets its own subdirectory. Do not add project files at the root.
 
 ## Graph
 

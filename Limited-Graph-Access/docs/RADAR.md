@@ -9,6 +9,10 @@ was called done; each one was reproduced by calling the function directly, and
 each carries the probe that reproduces it. Sections 4–10 are the original list —
 gaps and open questions, not bugs.
 
+**Read §11 first.** It records that the graph has been reorganized since
+everything else here was written, which expires every count and shape assumption
+below it — including the ones §1–§3 cite.
+
 The v0.1 claim needs qualifying because of §1: the proxy works, and reads are
 redacted correctly *for the query shapes the tests exercise*. Three other query
 shapes pass content through unfiltered. Fix §1 before tagging the graph — while
@@ -394,3 +398,65 @@ most useful thing this section can say about itself.
 - The write gate's end-to-end verification used a scratch graph that has since
   been deleted. Re-running it means re-creating the fixture by hand. Worth a
   script if writes get touched again.
+
+---
+
+## 11. The allow-tag list is scaffolding, and the graph underneath it has moved
+
+Two related things, both from Ethan on 2026-08-26, after the build session.
+
+### 11a. `Projects` and `Blog-Content` were test scaffolding — remove them
+
+`config.js:allowTags` reads `['creative', 'Projects', 'Blog-Content']`. Only the
+first is policy. The other two were added during the build because `#creative`
+was almost unpopulated at the time, and a scope set of nearly nothing exercises
+none of the mechanism — an allow closure with no members makes every read look
+correctly redacted whether or not redaction works. They are test fixtures that
+were left in the policy file.
+
+Ethan has since populated the graph, so they can come out. Doing so shrinks the
+scope set, which means:
+
+- Any figure in these docs derived from the three-tag allow set is now wrong in
+  the *narrowing* direction. Re-measure, do not adjust.
+- It interacts with §1 step 1 (fail closed): a smaller allow set makes
+  over-redaction more visible, sooner. That is the intended direction, but the
+  two changes landing together will make it hard to attribute any given empty
+  result to one or the other. Change one, measure, then the other.
+- The parity and integration suites assert against whatever `config.allowTags`
+  says at the time; check whether any test hardcodes the three-tag list rather
+  than reading it from config.
+
+Related: §4 wants this configurable rather than edited in a source file. The
+removal is a one-line edit either way — do not wait for §4.
+
+### 11b. Every graph-shaped assumption in this repo predates a reorganization
+
+Since the build session Ethan has done a substantial reorganization of the
+graph. Anything in these docs, the ADRs, or CLAUDE.md that describes the graph's
+*contents* or *shape* — counts, ratios, which tags exist and how populated they
+are, where the diary nodes live, what the workspace root looks like, which nodes
+have which parents — was measured before that and should be treated as expired,
+not as a baseline to diff against.
+
+This is the same failure mode CLAUDE.md fact 9 already warns about (counts drift
+fast enough to break exact regression checks), except the drift here is
+structural rather than incremental: a reorganization moves parent edges, and the
+whole scope model is a closure over parent edges.
+
+Concretely stale until re-measured:
+
+- The deny-set figures — "397 of the 491 diary nodes" in `scope.js`, the 523 →
+  565 drift in CLAUDE.md fact 9, the allow 142 / deny 565 pair in fact 10.
+- `denyNodes: [2238]`. Entity ids survive a reorganization, but confirm 2238 is
+  still the Mental Health Diary node before trusting it, and confirm nothing new
+  needs adding to the list.
+- Whether `Claude's Workspace` is still matched the way `workspaceClosure`
+  assumes — §5's page-vs-block gap means it matches by title *or* tag, and a
+  reorganization is exactly the kind of event that changes which one is true.
+- The §1 repro scripts are unaffected: they pass a synthetic scope of `{1, 2}`
+  and never touch the graph. They stay valid.
+
+**Do this before the §1 fix, not after.** Re-run the scope computation, record
+the new numbers with their date, and treat that as the baseline the fix is
+measured against.

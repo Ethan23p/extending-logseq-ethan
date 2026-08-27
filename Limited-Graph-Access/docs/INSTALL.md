@@ -29,7 +29,7 @@ sessions). Substitute the absolute path to this repo.
         "hooks": [
           {
             "type": "command",
-            "command": "node \"E:/Hume General/Repos/Logseq-Tooling/bin/ensure-proxy.js\""
+            "command": "node \"E:/Hume General/Repos/Logseq-Tooling/Limited-Graph-Access/bin/ensure-proxy.js\""
           }
         ]
       }
@@ -40,7 +40,7 @@ sessions). Substitute the absolute path to this repo.
         "hooks": [
           {
             "type": "command",
-            "command": "node \"E:/Hume General/Repos/Logseq-Tooling/bin/report-withheld.js\""
+            "command": "node \"E:/Hume General/Repos/Logseq-Tooling/Limited-Graph-Access/bin/report-withheld.js\""
           }
         ]
       }
