@@ -4,7 +4,7 @@
 //
 // `LOGSEQ_CLI_BASE_URL` points the Logseq CLI here instead of at the real
 // db-worker server. Every read the CLI makes arrives as POST /v1/invoke; this
-// forwards it, redacts the response against the current scope set, and reports
+// forwards it, redacts the response against the current included set, and reports
 // what it withheld. ADR-0002.
 //
 // Lifecycle is not managed here beyond the idle timer: a PreToolUse hook starts
@@ -32,9 +32,9 @@ const WRITE_METHODS = new Set([
 function createProxy(config) {
   const state = {
     baseUrl: null,
-    scope: null,          // Set of exposed node ids
-    maxUpdated: null,     // change probe value the scope set was computed at
-    workspace: null,      // ids writes may target, refreshed with the scope set
+    included: null,       // Set of node ids that may cross the boundary
+    maxUpdated: null,     // change probe value the included set was computed at
+    workspace: null,      // ids writes may target, refreshed with the included set
     inflight: null,       // single-flight guard for recomputation
     lastActivity: Date.now(),
     withheldSinceNotice: { rows: 0, nodes: 0, calls: 0 },
@@ -46,27 +46,27 @@ function createProxy(config) {
   }
 
   /**
-   * Return a scope set valid for right now.
+   * Return the included set, valid for right now.
    *
    * Revalidates against max `:block/updated-at` on every call — milliseconds —
    * and recomputes only when it moved. Compared for inequality, not increase:
    * deleting the node holding the maximum lowers it.
    */
-  async function currentScope() {
+  async function currentIncluded() {
     const base = await ensureBaseUrl();
 
-    if (state.scope) {
+    if (state.included) {
       const now = await scopeModule.currentMaxUpdated(base, config.graph);
-      if (now === state.maxUpdated) return state.scope;
+      if (now === state.maxUpdated) return state.included;
     }
 
     if (state.inflight) return state.inflight;
     state.inflight = (async () => {
       const computed = await scopeModule.computeFor(base, config.graph, config);
       state.workspace = await writes.workspaceClosure(base, config.graph, config);
-      state.scope = computed.scope;
+      state.included = computed.included;
       state.maxUpdated = computed.maxUpdated;
-      return computed.scope;
+      return computed.included;
     })();
     try {
       return await state.inflight;
@@ -97,7 +97,7 @@ function createProxy(config) {
   /**
    * Gate a write against the workspace root.
    *
-   * The workspace closure is cached alongside the scope set and refreshed on the
+   * The workspace closure is cached alongside the included set and refreshed on the
    * same signal — a newly created block under the root must become writable
    * without restarting the proxy.
    */
@@ -108,11 +108,11 @@ function createProxy(config) {
         reason: `"${method}" is a write this gate cannot inspect. Refused rather than guessed at.`,
       };
     }
-    await currentScope(); // refreshes state.workspace on the same probe
+    await currentIncluded(); // refreshes state.workspace on the same probe
     if (!state.workspace || state.workspace.missing) {
       return {
         allowed: false,
-        reason: `no node titled "${config.workspaceRootTag}" exists in this graph, ` +
+        reason: `no node titled "${config.workspaceTargets.join(" or ")}" exists in this graph, ` +
           'so there is nowhere a write is allowed to land.',
       };
     }
@@ -200,16 +200,16 @@ function createProxy(config) {
       };
     }
 
-    const scope = await currentScope();
+    const included = await currentIncluded();
     const raw = await upstream.invoke(base, method, args);
 
     let redacted;
     if (pattern === 'query') {
       // args is [repo, [queryForm, ...inputs]] — the query form drives column analysis.
       const queryForm = Array.isArray(args) && Array.isArray(args[1]) ? args[1][0] : null;
-      redacted = redact.redactQueryResult(raw, queryForm, scope);
+      redacted = redact.redactQueryResult(raw, queryForm, included);
     } else {
-      redacted = redact.redactGeneric(raw, scope);
+      redacted = redact.redactGeneric(raw, included);
     }
 
     recordWithholding(redacted.stats);
@@ -232,7 +232,11 @@ function createProxy(config) {
       };
 
       if (req.url === '/scope-health') {
-        return send(200, { ok: true, scopeSize: state.scope ? state.scope.size : null, baseUrl: state.baseUrl });
+        return send(200, {
+          ok: true,
+          includedCount: state.included ? state.included.size : null,
+          baseUrl: state.baseUrl,
+        });
       }
       if (req.url !== '/v1/invoke') return send(404, { ok: false, error: 'not found' });
 
@@ -265,7 +269,7 @@ function createProxy(config) {
     if (idleTimer.unref) idleTimer.unref();
   }
 
-  return { server, state, currentScope, handleInvoke, startIdleTimer };
+  return { server, state, currentIncluded, handleInvoke, startIdleTimer };
 }
 
 if (require.main === module) {

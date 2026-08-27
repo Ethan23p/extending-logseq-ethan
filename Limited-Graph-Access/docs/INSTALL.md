@@ -58,9 +58,9 @@ so matching all Bash calls costs a process spawn and nothing else.
 curl -s http://127.0.0.1:45180/scope-health
 ```
 
-`{"ok":true,"scopeSize":3480,...}` means the proxy is up and has computed a
-scope set. `scopeSize: null` means it is up but has not served a read yet —
-run any `logseq query` and check again. Connection refused means the hook has
+`{"ok":true,"includedCount":333,...}` means the proxy is up and has computed an
+included set. `includedCount: null` means it is up but has not served a read yet
+— run any `logseq query` and check again. Connection refused means the hook has
 not fired; it only starts the proxy when a `logseq` command is about to run.
 
 To confirm the CLI is actually going through it rather than around it, ask for
@@ -82,20 +82,23 @@ env -u LOGSEQ_CLI_BASE_URL logseq query --graph Logseq-DB-Aurelius --query '...'
 
 ## Changing the policy
 
-`src/config.js`. This describes the **v0.1 code as it runs today**; the names
-change in the v0.2 rework (`allowTags`/`denyTags` → `inclusionTargets`/
-`exclusionTargets`, `denyNodes` deleted — see
-[v0.2/MODEL.md](v0.2/MODEL.md)). `allowTags` and `denyTags` are matched by
-node title, `denyNodes` by entity id. The proxy recomputes on the next call after
-`:block/updated-at` moves, so a re-tag in the app takes effect without a
-restart — but a *config* change needs the proxy killed, since it is read once
-at startup.
+`src/config.js`. Three sets of node titles — `inclusionTargets`,
+`exclusionTargets`, `workspaceTargets` — each resolved at startup and widened
+through `extends`, so a tag extending `creative` counts as `creative`. The proxy
+recomputes on the next call after `:block/updated-at` moves, so associating a
+node in the app takes effect without a restart; a *config* change needs the
+proxy killed, since the file is read once at startup.
 
-The workspace root is handled separately and does not belong in `allowTags`:
-`workspaceRootTag` seeds the scope set by title, so the workspace is always
-readable. It has to be. `upsert block --target-id` resolves its target with a
-read first, and a redacted read surfaces as `target-not-found` before the write
-gate ever sees the call.
+`workspaceTargets` is not just another inclusion set. It seeds the included set
+by title — the workspace has to be readable, because `upsert block --target-id`
+resolves its target with a read first, and a redacted read surfaces as
+`target-not-found` before the write gate ever sees the call. It is also the write
+rule, and there it matches `:block/tags` and containment rather than
+`:block/refs`: merely mentioning the workspace must not make a node writable.
+
+`readMethods` is the read surface, default-deny. A method absent from it is
+refused rather than forwarded, so adding a capability means adding a line here
+along with the pattern it should be filtered by.
 
 ## Running the tests
 

@@ -82,7 +82,7 @@ live('a broad title search returns only in-scope nodes', async () => {
   const returned = idsIn(viaProxy.stdout);
   assert.ok(returned.length > 0, 'the search should still find something');
 
-  const leaked = returned.filter((id) => !computed.scope.has(id));
+  const leaked = returned.filter((id) => !computed.included.has(id));
   assert.deepStrictEqual(leaked, [], `${leaked.length} out-of-scope nodes came through`);
 });
 
@@ -102,14 +102,14 @@ live('the same search unscoped returns strictly more', async () => {
 live('a reverse-pull cannot walk out of scope', async () => {
   // The escape ADR-0002 was written around: `pull` traverses edges `:where`
   // never constrained, so a legitimately-scoped page drags in every sibling.
-  const seed = [...computed.explicitAllow][0];
+  const seed = [...computed.includedByAssociation][0];
   const q = `[:find (pull ?p [:db/id {:block/_page [:db/id]}]) ` +
             `:where [?b :block/parent ?p] [(= ?b ${seed})]]`;
   const viaProxy = await cli(`query --graph ${config.graph} --timeout-ms 180000 --query '${q}'`);
   assert.ok(!viaProxy.err, `CLI failed: ${viaProxy.stderr}`);
 
   const ids = (viaProxy.stdout.match(/:db\/id (\d+)/g) || []).map((m) => Number(m.split(' ')[1]));
-  const leaked = ids.filter((id) => !computed.scope.has(id));
+  const leaked = ids.filter((id) => !computed.included.has(id));
   assert.deepStrictEqual(leaked, [],
     `reverse-pull leaked ${leaked.length} out-of-scope nodes`);
 });
@@ -146,11 +146,11 @@ live('the withheld count is reported, and never says which', async () => {
 });
 
 live('scope is recomputed when the graph changes, not served stale', async () => {
-  const scopeA = await proxy.currentScope();
+  const scopeA = await proxy.currentIncluded();
   // Forcing a different probe value stands in for an edit; the point is that a
   // changed probe triggers recomputation rather than the cache being trusted.
   proxy.state.maxUpdated = -1;
-  const scopeB = await proxy.currentScope();
+  const scopeB = await proxy.currentIncluded();
   assert.strictEqual(scopeB.size, scopeA.size, 'recomputation should be deterministic');
   assert.notStrictEqual(proxy.state.maxUpdated, -1, 'the probe value must be refreshed');
 });

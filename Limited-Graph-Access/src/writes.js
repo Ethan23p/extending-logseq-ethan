@@ -27,10 +27,20 @@ const TARGETED_OPS = {
   'delete-blocks': 0,   // [blockUuids, opts]
 };
 
-/** Node ids under the workspace root: tagged with it, or descended from something that is. */
+/**
+ * Node ids under a workspace root: tagged with one, or descended from something
+ * that is.
+ *
+ * Deliberately `:block/tags` and not `:block/refs`, which is what the read
+ * policy uses. Association collapse says mentioning a concept associates you
+ * with it — sound for deciding what an agent may *read*, and wrong here, since
+ * it would let any node that happens to mention the workspace become writable.
+ * Write containment is structural.
+ */
 async function workspaceClosure(baseUrl, graph, config) {
+  const titles = config.workspaceTargets.map((t) => JSON.stringify(t)).join(' ');
   const rootIds = tv.col0(await upstream.query(baseUrl, graph, edn.read(
-    `[:find ?t :where [?t :block/title ${JSON.stringify(config.workspaceRootTag)}]]`), []));
+    `[:find ?t :where [?t :block/title ?title] [(contains? #{${titles}} ?title)]]`), []));
 
   if (!rootIds.length) {
     return { root: null, members: new Set(), missing: true };
@@ -99,7 +109,7 @@ async function checkOutlinerOps(args, ctx) {
     if (name === 'create-page') {
       return {
         allowed: false,
-        reason: `creating a page puts a node outside "${ctx.config.workspaceRootTag}". ` +
+        reason: `creating a page puts a node outside "${ctx.config.workspaceTargets.join(" or ")}". ` +
           'Insert under the workspace root instead, or ask Ethan to create the page.',
       };
     }
@@ -128,7 +138,7 @@ async function checkOutlinerOps(args, ctx) {
       if (!ctx.workspace.members.has(id)) {
         return {
           allowed: false,
-          reason: `writes must land under "${ctx.config.workspaceRootTag}". ` +
+          reason: `writes must land under "${ctx.config.workspaceTargets.join(" or ")}". ` +
             'Put the content there and Ethan will move it if it belongs elsewhere — ' +
             'that manual step is deliberate.',
         };

@@ -16,7 +16,7 @@ const writes = require('../src/writes');
 const IN_WORKSPACE = '30df186f-6698-40c6-8a7e-2a2cce1ed333';
 const OUTSIDE = '6a8e2cbd-ae06-4c1a-b9c5-d600e368ad29';
 
-const config = { workspaceRootTag: "Claude's Workspace" };
+const config = { workspaceTargets: ["Claude's Workspace"] };
 const ctx = {
   config,
   workspace: { members: new Set([10, 11, 12]), missing: false },

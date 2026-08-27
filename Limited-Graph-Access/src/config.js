@@ -1,28 +1,32 @@
 'use strict';
 
-// Exposure policy and proxy settings.
+// Policy and proxy settings.
 //
 // The policy lives here rather than being hardcoded so tests can exercise the
-// mechanism against harmless tags. See docs/adr/0004-exposure-policy-semantics.md
+// mechanism against harmless nodes. See docs/adr/0007-inclusion-by-association.md
 // for what these mean; changing them changes what agents can read.
+//
+// All three sets are resolved by node title at startup and widened by
+// `specialisationsOf` — association with a node that extends `creative` counts
+// as association with `creative`. They are sets because the shape should not
+// change if a second designated node is ever wanted; there is one of each today.
 
 const DEFAULTS = {
   graph: 'Logseq-DB-Aurelius',
 
-  // Rule 2 of the precedence table: nodes carrying one of these tags — or any
-  // tag extending one — are exposed, along with their descendants.
-  allowTags: ['creative', 'Projects', 'Blog-Content'],
+  // Rule 2: nodes associated with one of these — by tag, reference or link —
+  // are included, along with their descendants and residents.
+  inclusionTargets: ['creative'],
 
-  // Rule 1: tags whose nodes are withheld along with their descendants.
-  denyTags: ['private'],
+  // Rule 1: association with one of these excludes, and outranks inclusion
+  // wherever both reach.
+  exclusionTargets: ['private'],
 
-  // Rule 1, the node-not-a-tag case. Each id withholds four things: itself, its
-  // descendants, nodes referencing it, and the descendants of those referrers.
-  // Part four is not optional — see ADR-0004.
-  denyNodes: [2238], // Mental Health Diary
-
-  // Writes must land under this tag. ADR-0003.
-  workspaceRootTag: "Claude's Workspace",
+  // Writes must land under one of these. ADR-0003. Note this is *not* the
+  // association test the two sets above use: mentioning the workspace must not
+  // grant write access to the mentioning node, so writes.js matches
+  // `:block/tags` and containment rather than `:block/refs`.
+  workspaceTargets: ["Claude's Workspace"],
 
   port: Number(process.env.LOGSEQ_SCOPE_PORT || 45180),
   idleTimeoutMs: Number(process.env.LOGSEQ_SCOPE_IDLE_MS || 30 * 60 * 1000),
