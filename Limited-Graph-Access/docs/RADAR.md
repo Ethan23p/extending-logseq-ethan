@@ -18,30 +18,33 @@ organised, so the holes are no longer theoretical.
 
 ---
 
-## 1. Redaction has confirmed holes in `analyseFind` — closed by v0.2, by design
+## 1. Redaction holes in `analyseFind` — **closed 2026-08-27**
 
-Three holes (1a value columns unchecked, 1b non-tuple find specs bypass, 1c
-ref-valued columns not treated as entities) plus a fourth found 2026-08-27:
-**a pull map carrying no `:db/id`** (`redact.js:99-102` — e.g.
-`(pull ?b [:block/title])`) is never dropped; the backstop only backstops
-pulls that happen to select `:db/id`. All share one root cause: `analyseFind`
-reasons about the projected column when the thing that determines inclusion is
-the entity bound in `:where`, and every error leaks rather than over-redacts.
+Four holes (1a value columns unchecked, 1b non-tuple find specs bypassed, 1c
+ref-valued columns not treated as entities, 1d a pull map carrying no `:db/id`
+never dropped) sharing one root cause: the analysis reasoned about the projected
+column when what determines inclusion is the entity bound in `:where`, and every
+error leaked rather than over-redacting.
 
-The repro script (synthetic scope `{1,2}`, no live graph needed):
+Closed by rewriting `redact.js` around ADR-0008's fail-closed rule: a column that
+cannot be *proven* safe drops its row. What makes that usable rather than
+crippling is **provenance tracking** — `[?e :block/title ?t]` records that `?t`
+came from `?e`, and function bindings carry the dependency forward — so a value
+column is safe exactly when every entity it derives from is also projected in the
+same row, where it gets its own membership check. That keeps the everyday
+`[:find ?b ?title …]` working and still drops `[:find ?title …]`, which is the
+discrimination 1a needed. `:in` variables are treated as caller-supplied
+constants, without which any query taking a search term would fail closed.
 
-```bash
-node -e "const transit=require('transit-js'), edn=require('./src/edn'), redact=require('./src/redact'), tv=require('./src/tv'); const scope=new Set([1,2]); const show=(l,q,r)=>{const o=redact.redactQueryResult(r,edn.read(q),scope); console.log(l,JSON.stringify(tv.plain(o.result)),JSON.stringify(o.stats));}; show('A','[:find ?title :where [?b :block/title ?title]]',transit.set([['Mental Health Diary'],['ok']])); show('B','[:find [?b ...] :where [?b :block/title ?t]]',transit.list([1,3,99])); show('C','[:find ?p :where [?b :block/parent ?p]]',transit.set([[3],[1]]));"
-```
+**A fifth hole, found while rewriting, and a different kind.** For a collection
+find spec — `[:find [(pull ?e …) ...]]`, which is what *every* CLI `search` and
+`list` sends — v0.1 pushed the `DROP` sentinel into the result array, and the
+transit writer then threw `Cannot write Symbol`. Not a leak: a hard 500 on any
+search touching a single excluded node. It survived because no test modelled a
+collection spec, which is also how 1b survived.
 
-**Do not patch these.** The v0.1 review established that tracking entity
-contributions through `:where` means statically analysing a language we do not
-control (rules, `or-join`, function bindings) — a static analyser for someone
-else's language that fails open. v0.2 dissolves the holes instead:
-**fail closed** (when analysis cannot *prove* a column safe, drop the row —
-over-redaction is visible through the notice; leaks are not) plus **pattern-1
-clause injection**, which makes row analysis a backstop rather than the
-mechanism everything rests on. Neither half is sound alone; the pair is.
+Injection remains owed (§9) and would demote this to a genuine backstop. It is no
+longer load-bearing for correctness.
 
 ## 2. The write gate mis-reads the ops it knows and misses half of them
 
@@ -81,15 +84,20 @@ only apply an existing one. Consistent with ADR-0003 — a tag is a node outside
 the workspace — but worth stating plainly, since it is not obvious from the
 command's name.
 
-## 3. Withheld counters are cumulative, so the notice is wrong after the first
+## 3. Withheld counters are cumulative — **closed 2026-08-27**
 
-`state.withheldSinceNotice` (`proxy.js:126`) is never zeroed, so successive
-notices read 5, 10, 15… A count that visibly mismatches what just happened
-trains the agent to disregard the line — converting semi-transparent filtering
-back into the silent kind, which defeats the notice's entire purpose. Fix:
-zero the counters inside `writeNotice()`; the file is the handoff point.
-`test/integration.test.js:142` asserts only `withheldRows > 0`, which is why
-this survived — tighten it in the same change. Interacts with §6.
+`state.withheldSinceNotice` was never zeroed, so successive notices read 5, 10,
+15… A count that visibly mismatches what just happened trains the agent to
+disregard the line — converting semi-transparent filtering back into the silent
+kind, which defeats the notice's purpose. That matters more under fail-closed
+redaction, where over-redaction is an expected outcome and the notice is what
+keeps it honest (ADR-0008).
+
+Closed by resetting on the notice file's *absence*: the PostToolUse hook already
+deletes it once it has reported, so a missing file marks the end of a window.
+Counts still accumulate across the several `/v1/invoke` calls one CLI invocation
+makes, which is the behaviour wanted. Still interacts with §6 — two sessions
+share the one file, so the window is per-machine rather than per-session.
 
 ## 4. Policy is centralized but not configurable
 

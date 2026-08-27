@@ -123,10 +123,22 @@ function createProxy(config) {
     });
   }
 
-  function recordWithholding(stats) {
-    if (!stats.rows && !stats.nodes) return;
-    state.withheldSinceNotice.rows += stats.rows;
-    state.withheldSinceNotice.nodes += stats.nodes;
+  function recordWithholding(omissions) {
+    if (!omissions.rows && !omissions.nodes) return;
+
+    // The counters accumulate across the several calls one CLI invocation makes,
+    // then reset for the next. The reset signal is the notice file's absence:
+    // the PostToolUse hook deletes it once it has reported, so a missing file
+    // means the last window closed. Without this the counts only ever grew, and
+    // a notice that visibly mismatches what just happened teaches the agent to
+    // ignore the line — which turns semi-transparent filtering back into the
+    // silent kind. RADAR §3.
+    let noticePending = true;
+    try { noticePending = fs.existsSync(config.noticePath); } catch (_) { /* assume pending */ }
+    if (!noticePending) state.withheldSinceNotice = { rows: 0, nodes: 0, calls: 0 };
+
+    state.withheldSinceNotice.rows += omissions.rows;
+    state.withheldSinceNotice.nodes += omissions.nodes;
     state.withheldSinceNotice.calls += 1;
     writeNotice();
   }
@@ -212,7 +224,7 @@ function createProxy(config) {
       redacted = redact.redactGeneric(raw, included);
     }
 
-    recordWithholding(redacted.stats);
+    recordWithholding(redacted.omissions);
 
     return {
       status: 200,
