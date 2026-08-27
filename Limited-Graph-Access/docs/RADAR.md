@@ -80,8 +80,26 @@ refused by decision rather than by unrecognised-op accident.
 The tests replay the captured transit bytes rather than synthetic ops — each
 admitted op asserted in both directions, plus the two discriminating cases
 (a `move-blocks` source outside a permitted destination; a uuid nested in a
-map). `test/writes.test.js` went 8 → 28 tests, and had no `save-block` test at
+map). `test/writes.test.js` went 8 → 29 tests, and had no `save-block` test at
 all before, which is how 2b survived.
+
+**2d, found by running real writes through the proxy afterwards.** The suite was
+green and every list-shaped op — `delete-blocks`, both batch-property ops, and
+`move-blocks`' sources — was refused live with "could not be resolved to a
+node". `uuidString` ended in a `toString()` sniff, and
+`Array.prototype.toString` joins its elements, so a one-element list of uuids
+*stringifies to a valid uuid*: the gate carried the **list** forward as the uuid
+and handed it to the graph, which matched nothing. `insert-blocks` worked only
+because its target is a bare uuid.
+
+The reason 28 tests could not see it is worth more than the fix. The test
+resolver was a stand-in that stringified its argument the same lenient way, so
+list and uuid were indistinguishable to it — **the double was more permissive
+than the dependency it stood for**, and the fixtures' realism stopped at the
+payload boundary. `uuidString` now type-checks instead of sniffing, `collectUuids`
+normalises to a transit UUID, and every test resolver asserts `transit.isUUID`
+before answering, so a value the graph could never match cannot pass as one here.
+Verified live afterwards: all eight ops, both directions, against the real graph.
 
 One consequence accepted rather than fixed: **`create-page` also creates tags**
 (`["creative", {:class? true}]`). Refusing it means Claude can apply an existing

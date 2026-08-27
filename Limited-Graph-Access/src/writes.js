@@ -93,14 +93,24 @@ async function workspaceClosure(baseUrl, graph, config) {
   return { root: rootIds, members, missing: false };
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * The canonical uuid string of a value, or null if it is not one.
+ *
+ * Explicitly not a `toString()` sniff. It used to be, and a single-element array
+ * fooled it: `Array.prototype.toString` joins its elements, so `[uuid]`
+ * stringifies to exactly one valid uuid. `collectUuids` then carried the *array*
+ * forward as if it were the uuid, and the graph — which is handed the value
+ * verbatim as a query input — matched nothing. Every list-shaped op failed live
+ * while passing its tests, because the test resolver stringified its argument the
+ * same lenient way and so could not tell the two apart. Found 2026-08-27 by
+ * running real writes through the proxy; see RADAR §2.
+ */
 function uuidString(v) {
-  if (v === null || v === undefined) return null;
-  if (typeof v === 'string') return v;
-  if (transit.isUUID && transit.isUUID(v)) return v.toString();
-  if (v.toString) {
-    const s = v.toString();
-    return /^[0-9a-f-]{36}$/i.test(s) ? s : null;
-  }
+  if (typeof v === 'string') return UUID_RE.test(v) ? v : null;
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return null;
+  if (transit.isUUID(v)) return v.toString();
   return null;
 }
 
@@ -185,15 +195,19 @@ async function checkOutlinerOps(args, ctx) {
  */
 function collectUuids(v, acc = []) {
   if (v === null || v === undefined) return acc;
+  // Normalised to a transit UUID rather than passed along as-is: these go
+  // straight to the graph as query inputs, and a uuid that arrived as a plain
+  // string matches nothing there.
   const s = uuidString(v);
-  if (s) { acc.push(v); return acc; }
+  if (s) { acc.push(transit.isUUID(v) ? v : transit.uuid(s)); return acc; }
   if (Array.isArray(v)) { for (const item of v) collectUuids(item, acc); return acc; }
   if (transit.isMap(v)) {
     let own = null;
     v.forEach((val, key) => {
       if (transit.isKeyword(key) && tv.kwName(key) === 'block/uuid') own = val;
     });
-    if (own !== null && uuidString(own)) acc.push(own);
+    // Back through the scalar branch so the map's uuid is normalised the same way.
+    if (own !== null && uuidString(own)) collectUuids(own, acc);
     return acc;
   }
   return acc;

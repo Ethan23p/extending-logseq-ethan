@@ -23,15 +23,30 @@ const IN_WORKSPACE = '30df186f-6698-40c6-8a7e-2a2cce1ed333';
 const OUTSIDE = '6a8e2cbd-ae06-4c1a-b9c5-d600e368ad29';
 
 const config = { workspaceTargets: ["Claude's Workspace"] };
+
+/**
+ * Stand-in for the graph lookup, and deliberately strict about what it accepts.
+ *
+ * The real `resolveUuid` hands its argument to the db-worker verbatim as a query
+ * input, where anything that is not a transit UUID matches nothing. A double that
+ * merely stringifies its argument accepts values the graph would reject — which
+ * is exactly how a single-element array passed as a uuid through the whole suite
+ * and failed on the first real write. Every resolver here asserts the type first.
+ */
+const strict = (fn) => async (uuid) => {
+  assert.ok(transit.isUUID(uuid),
+    `the gate handed the graph a ${Array.isArray(uuid) ? 'array' : typeof uuid} where a uuid belongs`);
+  return fn(writes.uuidString(uuid));
+};
+
 const ctx = {
   config,
   workspace: { members: new Set([10, 11, 12]), missing: false },
-  resolve: async (uuid) => {
-    const s = writes.uuidString(uuid);
+  resolve: strict((s) => {
     if (s === IN_WORKSPACE) return 11;
     if (s === OUTSIDE) return 999;
     return null;
-  },
+  }),
 };
 
 const block = (title) => {
@@ -125,7 +140,7 @@ const captured = (op) => {
 const resolvingAllTo = (id) => ({
   config,
   workspace: { members: new Set([11]), missing: false },
-  resolve: async () => id,
+  resolve: strict(() => id),
 });
 const allInside = resolvingAllTo(11);
 const allOutside = resolvingAllTo(999);
@@ -166,7 +181,7 @@ test('move-blocks checks its sources, not only its destination', async () => {
   const v = await writes.checkOutlinerOps(captured(':move-blocks'), {
     config,
     workspace: { members: new Set([11]), missing: false },
-    resolve: async (u) => (writes.uuidString(u) === DEST ? 11 : 999),
+    resolve: strict((s) => (s === DEST ? 11 : 999)),
   });
   assert.strictEqual(v.allowed, false, 'a source outside the workspace must sink the move');
 
@@ -174,7 +189,7 @@ test('move-blocks checks its sources, not only its destination', async () => {
   const out = await writes.checkOutlinerOps(captured(':move-blocks'), {
     config,
     workspace: { members: new Set([11]), missing: false },
-    resolve: async (u) => (writes.uuidString(u) === SOURCE ? 11 : 999),
+    resolve: strict((s) => (s === SOURCE ? 11 : 999)),
   });
   assert.strictEqual(out.allowed, false);
 });
@@ -200,6 +215,20 @@ test('a block map contributes only its own uuid, not its neighbours', async () =
   m.set(transit.keyword('block/page'), page);
 
   assert.deepStrictEqual(writes.collectUuids(m).map(writes.uuidString), [IN_WORKSPACE]);
+});
+
+test('a one-element list yields the uuid inside it, not the list', () => {
+  // The defect the strict resolver above exists to catch. `[uuid].toString()` is
+  // a valid uuid string — Array.prototype.toString joins its elements — so the
+  // old `toString()` sniff accepted the list itself and handed *that* to the
+  // graph, where it matched nothing. Every list-shaped op (delete-blocks, both
+  // batch-property ops, move-blocks' sources) was refused live while passing here.
+  const one = [transit.uuid(IN_WORKSPACE)];
+  assert.strictEqual(writes.uuidString(one), null, 'a list is not a uuid');
+
+  const found = writes.collectUuids(one);
+  assert.strictEqual(found.length, 1);
+  assert.ok(transit.isUUID(found[0]), 'and what comes out is what the graph can match');
 });
 
 test('a map with no uuid is a target the gate cannot identify', async () => {
