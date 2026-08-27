@@ -18,8 +18,8 @@ it.
 4. [research/tag-scoped-graph-access.md](research/tag-scoped-graph-access.md) —
    the primary-source evidence record, kept as written. §7 corrects §1.3; read
    §7 before trusting anything earlier about MCP or the HTTP API.
-5. The ADRs, in numeric order. 0004 is superseded by MODEL.md; 0001 stands but
-   needs rewording; the rest hold.
+5. The ADRs, in numeric order. 0007 supersedes 0004 (kept as a marked record);
+   0008 amends 0002's filtering section. The rest hold as written.
 
 `CLAUDE.md` in the workspace root carries hard-won CLI facts. Trust it over
 memory.

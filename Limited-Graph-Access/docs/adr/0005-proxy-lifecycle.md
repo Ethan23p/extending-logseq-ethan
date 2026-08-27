@@ -104,10 +104,11 @@ Two consequences for the proxy:
 
 ## Cache staleness
 
-The scope set drifts as Ethan tags things — see the drift table in
+The included set drifts as Ethan associates things — see the drift table in
 [ADR-0004](0004-exposure-policy-semantics.md), where every count moved within two
-days. A set cached for a whole session goes stale mid-session, and the unsafe
-direction is real: newly withheld content staying exposed.
+days. Those particular counts are superseded, but the lesson is the point and it
+outlived them. A set cached for a whole session goes stale mid-session, and the
+unsafe direction is real: newly excluded content continuing to cross.
 
 **Revalidate on every request against `:block/updated-at`.** Query the maximum
 value; if it differs from the cached one, recompute. Measured at 0.61 s through

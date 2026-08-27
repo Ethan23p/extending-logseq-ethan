@@ -108,6 +108,14 @@ scoping comes from *where the setting lives*, not from the mechanism.
 
 ## Redaction primary, clause injection secondary
 
+> **Amended 2026-08-27 by
+> [ADR-0008](0008-boundary-is-an-allowlist-partitioned-by-method.md).** The
+> finding below is intact and was the right one; the ranking it concludes with is
+> not. Redaction turned out to be incomplete in ways that cannot be fixed without
+> a static analyser for someone else's query language, so clause injection moved
+> onto the correctness path and redaction became a fail-closed backstop. The rest
+> of this ADR stands as written.
+
 **A correctly scoped `:where` clause is not sufficient.** Verified: this query
 binds only `#creative` nodes and still returns every block on the journal page,
 including untagged siblings —

@@ -7,8 +7,9 @@ section is marked **closed** rather than deleted.
 
 **Status 2026-08-27:** the [v0.2 model](v0.2/MODEL.md) is agreed, the graph has
 been re-measured (§11 closed), and two review passes — one over the code, one
-over the Logseq source — added §12–§13. The build sequence is in MODEL.md's
-open items: fixtures, ADRs, then code.
+over the Logseq source — added §12–§13. The ADRs have since been reworked
+(0007 policy, 0008 boundary), so the remaining sequence is: write fixtures
+(§2), then code, starting with §12.
 
 The v0.1 claim still needs qualifying: the proxy works, and reads are redacted
 correctly *for the query shapes the tests exercise*. Fix §1 (via v0.2's

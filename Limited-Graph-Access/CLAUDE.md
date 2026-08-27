@@ -28,14 +28,17 @@ The graph was re-measured 2026-08-27 (post-reorganisation baseline is in
 MODEL.md, each count with its query), and the non-ADR docs were rewritten to
 the v0.2 model the same day.
 
+The ADRs were reworked on 2026-08-27 and the record is now current: **0007**
+carries the policy (superseding 0004, which is kept as a marked record) and
+**0008** the boundary — allowlist, per-method partition, fail-closed. 0001 was
+reworded and renamed off "tag-scoped"; 0003 absorbed the settled write
+clarifications; 0002, 0005 and 0006 keep their decisions with pointers repaired.
+
 **Remaining sequence, in order:**
 
-1. **Rework the ADRs** — supersede 0004 with the MODEL.md policy, reword 0001
-   ("tag-scoped" becomes "association with a designated node"); 0002, 0003,
-   0005, 0006 stand. This is the next session's first task.
-2. **Capture real `apply-outliner-ops` payloads** as fixtures on a scratch
+1. **Capture real `apply-outliner-ops` payloads** as fixtures on a scratch
    graph (RADAR §2) — before touching `writes.js`.
-3. **Rework the code**, in this order: allowlist flip (RADAR §12, cheapest
+2. **Rework the code**, in this order: allowlist flip (RADAR §12, cheapest
    fail-closed win), scope surgery, redact rewrite, write-gate fixes,
    pattern-1 injection. Per-module verdicts are in MODEL.md's blast radius.
 

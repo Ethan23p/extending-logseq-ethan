@@ -5,9 +5,11 @@ the `refs` question (by collapse, below), and settled `create-page`. The
 measurements this document asked for have been run; results are inline, each
 with the query that produced it. The v0.1 code in `src/` does *not* work this
 way yet — where this document and the code disagree, the document is the intent
-and the code is the debt. Nothing here is authoritative until it lands in
-[CONTEXT.md](../../CONTEXT.md) and an ADR superseding
-[0004](../adr/0004-exposure-policy-semantics.md).
+and the code is the debt. The vocabulary landed in
+[CONTEXT.md](../../CONTEXT.md) and the decisions in
+[ADR-0007](../adr/0007-inclusion-by-association.md) (policy) and
+[ADR-0008](../adr/0008-boundary-is-an-allowlist-partitioned-by-method.md)
+(boundary), both 2026-08-27.
 
 Written in Ethan's vocabulary.
 
@@ -260,11 +262,13 @@ Workspace`, no exceptions.
 
 ## Blast radius
 
-Checked against the code line by line, 2026-08-26 review pass. Six ADRs; **one
-superseded** — [0004](../adr/0004-exposure-policy-semantics.md).
-[0001](../adr/0001-tag-scoped-exposure-in-a-shared-graph.md) needs rewording
-(its "tag-scoped" framing becomes "association with a designated node") but its
-decision stands. 0002, 0003, 0005 and 0006 are untouched.
+Checked against the code line by line, 2026-08-26 review pass. The ADRs were
+reworked 2026-08-27: 0004 superseded by
+[0007](../adr/0007-inclusion-by-association.md), 0002's filtering section amended
+by [0008](../adr/0008-boundary-is-an-allowlist-partitioned-by-method.md),
+[0001](../adr/0001-access-scoped-by-association-in-a-shared-graph.md) reworded
+and renamed. 0003 gained the settled write clarifications; 0005 and 0006 keep
+their decisions with pointers repaired.
 
 - **Untouched:** `edn.js`, `tv.js`, `upstream.js` — 290 lines of plumbing,
   exactly — and both `bin/` scripts.
@@ -304,7 +308,7 @@ reset), §4 (config as a file), §6 (per-session notices), §7 (installability),
 1. **Capture real `apply-outliner-ops` payloads** on a scratch graph before
    touching `writes.js` — the target positions above are source-verified but
    the CLI's actual encodings are not fixture-backed.
-2. **Rework the ADRs** — supersede 0004, reword 0001. Deliberately left for the
-   next session.
-3. **Then the code**, in this order: allowlist flip, scope surgery, redact
+2. **Then the code**, in this order: allowlist flip, scope surgery, redact
    rewrite, write-gate fixes, pattern-1 injection.
+
+*(The ADR rework is done — 2026-08-27, see Blast radius.)*

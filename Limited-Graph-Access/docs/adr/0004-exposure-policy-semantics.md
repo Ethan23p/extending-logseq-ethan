@@ -1,8 +1,25 @@
 ---
-status: accepted
+status: superseded
+superseded-by: 0007-inclusion-by-association.md
 ---
 
 # Exposure policy: explicit beats inherited
+
+> **Superseded 2026-08-27 by
+> [ADR-0007](0007-inclusion-by-association.md).** Kept as written, because what
+> it got wrong is instructive and parts of it are still load-bearing.
+>
+> **Dead:** the four-part `Mental Health Diary` deny set and its drift table; the
+> `refs` deny rule (`refs` is association now, feeding inclusion and exclusion
+> alike); the ancestor-context rule and the `orphaned` concept; rules 3 and 4 as
+> asymmetric halves. **Alive, carried into 0007:** explicit beats inherited; the
+> workspace as a forced inclusion seed; linked-references-only; ratios over
+> counts. **Still true and unglamorous:** the vocabulary here is v0.1's —
+> "exposure", "allow/deny", "tagged", "subtree". [CONTEXT.md](../../CONTEXT.md)
+> has the current terms.
+>
+> `src/scope.js` and `test/scope.test.js` still implement *this* document. That
+> is the debt, not a disagreement.
 
 Scope is `(allow set) − (deny set)` over node ids, computed once per invocation
 and applied by redaction, with clause injection where a query exists

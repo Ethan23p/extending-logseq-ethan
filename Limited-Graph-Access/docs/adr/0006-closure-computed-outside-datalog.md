@@ -10,9 +10,15 @@ startup and intolerable on any request that has to revalidate.
 
 **Decision:** fetch flat inputs and do the transitive closure in the proxy.
 
-Four cheap queries — the `#creative` seeds, the `#private` seeds, the nodes
-referencing `Mental Health Diary`, and **every `:block/parent` edge as a flat
-pair list** — then build a child index and walk it iteratively.
+A handful of cheap queries — the seeds for each policy set, and **every
+`:block/parent` relationship as a flat pair list** — then build an index and walk
+it iteratively.
+
+*The seed queries changed with [ADR-0007](0007-inclusion-by-association.md):
+there were four, one of them fetching nodes referencing `Mental Health Diary`,
+and now there are three symmetrical ones reading `:block/refs`. The decision
+below is about the closure, not the seeds, and is unaffected — as are the
+measurements, which are dominated by the relationship fetch.*
 
 ## Measured, 2026-08-25
 

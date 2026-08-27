@@ -41,5 +41,24 @@ Workspace` or descends from something that is.
 The CLI resolves `--target-id` with a read before writing, so read scoping and
 this rule cannot be designed independently: if the workspace is not in the scope
 set, every allowed write fails as `target-not-found` and the gate never runs.
-[ADR-0004](0004-exposure-policy-semantics.md) therefore seeds the scope set with
-the workspace root by title — the same match this rule uses.
+[ADR-0007](0007-inclusion-by-association.md) therefore seeds the included set
+with the workspace root by title — the same match this rule uses.
+
+## Two clarifications, settled 2026-08-27
+
+**Both endpoints of a move must be inside.** Claude may not lift a node out of
+the workspace any more than it may write outside one. The reason is the one
+above: Ethan wants every node outside that root to have been placed by his own
+keystrokes, and removal violates that as much as addition does.
+
+**`create-page` stays refused.** A node with no `parent` can never satisfy a rule
+about what it descends from, so admitting the operation would mean inventing an
+exception to this ADR. Ethan finds the consequence tidy rather than limiting:
+everything Claude writes is a descendant of `Claude's Workspace`, without
+exception.
+
+The one admitted write method, `apply-outliner-ops`, must be gated **op by op** —
+it carries a nested `:transact` op taking raw tx-data, and `:batch-import-edn`.
+A gate that admits the method without denying those by name is fully bypassable.
+Op vocabulary and target positions are verified in
+[v0.2/MODEL.md](../v0.2/MODEL.md).
