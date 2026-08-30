@@ -1,0 +1,28 @@
+{:custom-queries
+ {"visible-search"
+  {:doc "Search block titles, restricted to the visible set: nodes associated with #creative (self, one ref hop, and descendants of either), minus anything at or under #private."
+   :inputs [{:name "needle" :optional false}]
+   :query [:find [(pull ?b [:db/id :block/title]) ...]
+           :in $ ?needle %
+           :where
+           ;; --- inclusion: seeded by #creative ---
+           (tags ?seed ["creative"])
+           ;; the tagged node itself, or one reference hop out of it
+           (or-join [?seed ?n]
+                    [(identity ?seed) ?n]
+                    (and [?seed :block/refs ?n]
+                         ;; don't hop into tag/class nodes (creative, Tags, Page…)
+                         (not-join [?n] [_ :block/tags ?n])))
+           ;; that node, or anything under it
+           (or-join [?n ?b]
+                    [(identity ?n) ?b]
+                    (parent ?n ?b))
+           ;; --- the actual search ---
+           [?b :block/title ?t]
+           [(clojure.string/includes? ?t ?needle)]
+           ;; --- exclusion: #private and its descendants ---
+           (not-join [?b]
+                     (tags ?p ["private"])
+                     (or-join [?p ?b]
+                              [(identity ?p) ?b]
+                              (parent ?p ?b)))]}}}

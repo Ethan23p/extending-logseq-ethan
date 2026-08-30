@@ -67,15 +67,27 @@ date. Treat anything unmarked as a claim awaiting re-proof.
    the whole SDK message stream, not just the exit code, since that's where
    this failure actually showed up last time.
 
-4. **`logseq query` injects no rules — bring your own `%`.** [verified
-   2026-08-30] Logseq's built-in rules (`parent`, `tags`, …) are *not*
-   available to the CLI. `(parent ?a ?b)` without a rules var fails instantly
-   with `Failure(Missing rules var '%' in :in)`. Pass rules as an ordinary
-   positional input: `:in $ % ?root` with `--inputs '[[[(desc ?b ?r) [?b
-   :block/parent ?r]] [(desc ?b ?r) [?b :block/parent ?m] (desc ?m ?r)]]
-   58429]'`. (An earlier version of this entry claimed `(parent …)` worked;
-   it does not, on this path. The Electron `/api` datascript route may inject
-   rules — untested.)
+4. **Logseq's built-in rules ARE available — but only if `%` is the LAST
+   element of `:in`.** [verified 2026-08-30] The CLI appends
+   `rules/db-query-dsl-rules` on exactly this condition:
+   `(= '% (last (:in query-map)))` in
+   `../logseq-source/src/main/logseq/cli/command/query.cljs:333-334`.
+   Position is everything, and the failure is misleading:
+   - `:in $ ?root %` → works, no rules passed by you:
+     `--query '[:find [?t ...] :in $ ?root % :where (parent ?root ?b) [?b :block/title ?t]]' --inputs '[58429]'`
+   - `:in $ % ?root` → `Failure(Too few inputs passed, expected: [$ % ?root])`,
+     which reads like a rules problem but is a *placement* problem.
+
+   With `%` last you get the whole DSL vocabulary free: `parent`, `tags`,
+   `page`, `page-ref`, `has-ref`, `self-ref`, `alias`, `block-content`,
+   `property` (and its ref-/scalar- variants), `task`, `priority`, `between`,
+   `class-extends`. Full list: `grep -oE '^\s+:[a-z][a-z0-9-]*$'` over
+   `../logseq-source/deps/db/src/logseq/db/frontend/rules.cljc`.
+   You may still pass your own rules positionally instead; both work.
+
+   *History:* this entry once said rules work, was "corrected" to say they
+   don't, and is now back — the correction was made by testing `%` in the
+   wrong position. Check placement before concluding a rule is unavailable.
    *Also:* the 10s default timeout is not enough for anything recursive or
    graph-wide; 60000–180000 is routine, and a bare `Failure(request timeout)`
    reads like a broken query when it is merely a slow one. Re-run long before
@@ -99,6 +111,19 @@ date. Treat anything unmarked as a claim awaiting re-proof.
    :where [?b :block/title "<some block>"] [?b :block/page ?p]]` — the `:where`
    matches exactly one block, and the pull returns every block on its page.
    Observed doing precisely that against a fixture on `[[Claude's Workspace]]`.
+   (The original `(tags ?b ["creative"])` form of this check works too, given
+   `%` last in `:in` — see 4.)
+
+15. **`cli.edn` supports `custom-queries`, and they are first-class.**
+   [verified 2026-08-30] `{:custom-queries {"name" {:doc … :inputs [{:name "x"}]
+   :query [...]}}}` at `<root-dir>/cli.edn`, or anywhere via `--config <path>`
+   (which is how to try one without touching `~/logseq`). They appear in
+   `logseq query list` marked `source: custom`, run via `query --name`, and get
+   the same `%`-last rule injection as ad-hoc queries.
+   Saved queries — and *only* saved queries — also get `?now-ms` appended
+   automatically; declare it last in `:in` and don't pass it.
+   *Verify:* write a two-entry cli.edn to a temp path, then
+   `logseq query list --config <path>` and check for the `custom` rows.
 
 7. **`logseq skill show` describes the CLI, and the CLI does not know the
    Electron API server exists.** Reading the self-docs thoroughly will not

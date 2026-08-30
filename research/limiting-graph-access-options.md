@@ -93,7 +93,106 @@ sees 0.4% of the graph and is close to useless. That is a tagging session, not
 an engineering problem, and it is the true first step. It is also good news:
 the failure mode is "too closed", never "accidentally open".
 
+## Correction: association travels by reference, and the tagging is correct
+
+The 0.4% figure above was **my measurement error, not a tagging problem.**
+I closed over `:block/parent` only. Looking at what the 42 `#creative` nodes
+actually are: 41 of them are blocks on a page called `workspace` whose titles
+are bare `[[uuid]]` refs, each **pointing at** a project page — "Exercising
+Modern AI", "mobile game dev", "Light Desktop Quote App". The tag sits on a
+*link*; the content is one `:block/refs` hop away, not underneath.
+
+Re-measured with that hop (tagged node → its refs, skipping tag/class nodes →
+descendants and ancestors of either):
+
+| | descendants only | **with one ref hop** |
+|---|---|---|
+| seed nodes | 42 | 85 |
+| visible nodes | 216 | **2,569** |
+| visible pages | 4 | **49** |
+| share of graph | 0.4 % | **5.1 %** |
+| allow ∩ deny | 0 | **0** |
+
+The 49 pages are exactly a project workspace — *Agent Context Pipeline, Falling
+Sand Game, LoreWorld, Universal Letterboxd, Pico-8 Cellular Automata…* This is
+the intended posture, already in place.
+
+**A note on the vocabulary, since the spec invites it:** the model says the only
+two meaningful relationships are ancestor and descendant. The graph disagrees
+slightly — **reference is doing real work as an association carrier here**, and
+the gate is inert without it. Suggest treating it as a third relationship,
+deliberately limited to **one hop** (refs are dense — 8,311 blocks carry them —
+so a transitive ref closure would swallow the graph, while one hop from 42 seeds
+reaches only 85).
+
 ## The options
+
+### Option 0 — A `cli.edn` custom query *(new; recommended starting point)*
+
+The most interesting thing found in this pass: **the whole gate can be one
+native saved query, with no wrapper, no shim, and no PATH games.**
+
+Two capabilities make it work, both verified:
+
+1. **`cli.edn` supports `custom-queries`** — named, documented, with declared
+   inputs. They appear in `logseq query list` as `source: custom` and run via
+   `query --name`.
+2. **Logseq's own DSL rules are injected when `%` is last in `:in`** — so
+   `(tags …)`, `(parent …)`, `(has-ref …)`, `(page …)`, `(property …)` are all
+   available without hand-writing recursion.
+
+Which means the inclusion/exclusion criteria express directly in Logseq's own
+vocabulary. Working, measured at **1.27 s**:
+
+```clojure
+{:custom-queries
+ {"visible-search"
+  {:doc "Search titles within the visible set."
+   :inputs [{:name "needle" :optional false}]
+   :query [:find [(pull ?b [:db/id :block/title]) ...]
+           :in $ ?needle %
+           :where
+           (tags ?seed ["creative"])
+           (or-join [?seed ?n]                      ; self, or one ref hop
+                    [(identity ?seed) ?n]
+                    (and [?seed :block/refs ?n]
+                         (not-join [?n] [_ :block/tags ?n])))
+           (or-join [?n ?b]                         ; that node, or under it
+                    [(identity ?n) ?b]
+                    (parent ?n ?b))
+           [?b :block/title ?t]
+           [(clojure.string/includes? ?t ?needle)]
+           (not-join [?b]                           ; minus #private + descendants
+                     (tags ?p ["private"])
+                     (or-join [?p ?b]
+                              [(identity ?p) ?b]
+                              (parent ?p ?b)))]}}}
+```
+
+Proven to exclude, not merely to run:
+
+```
+visible-search "QueryLab"  → []          # not under #creative
+search block   "QueryLab"  → 8 blocks    # ungated, for contrast
+visible-search "Logseq Tooling" → 2 hits, 1.27s
+```
+
+**Why this is the best fit for the stated principles.** It defers to Logseq's
+own abstractions instead of wrapping them (Guiding Principles); it duplicates no
+documentation — `query list` documents it, so `skill show` and `--help` stay
+authoritative; it is data, not code, so there is nothing to keep in sync with a
+CLI release; and it is trivially inspectable and revertible (one file, delete to
+undo). Minimalism in the strong sense: no new moving parts.
+
+**What it does not do:** it is a *provided capability*, not an enforced gate.
+Nothing stops an ad-hoc `--query` or a raw `show`. Given "the User is not
+adversarial" and "path of least resistance for Claude", that is very likely the
+right trade — Claude reaches for a documented, named, ergonomic query in
+preference to hand-writing Datalog, which is exactly the mechanism you want
+doing the work. Pair it with a line in the skill and it is done.
+
+Cost: one `cli.edn` file. Extend by adding a `visible-page`, `visible-recent`,
+etc. as needs appear.
 
 ### Option 1 — Two-gate shim *(recommended)*
 
@@ -272,6 +371,18 @@ no refinement to suggest:
 
 ## Recommended next step
 
-Not code. **Tag the hubs**, then re-run the measurement above. If the visible
-share doesn't reach something like 10–20% of the graph, the gate isn't worth
-building yet — and that number is one command away at any time.
+**Write the `cli.edn` and use it for a week.** It is one file, it costs nothing
+to abandon, and it answers the question no amount of analysis can: whether a
+named gated query is what Claude actually reaches for in practice. If it is, the
+shim may never be needed — the enforcement layer exists to catch what habit
+misses, and habit may not miss much here.
+
+Two things to watch while using it, both cheap to check:
+
+1. **Does 5.1% feel like enough room to browse?** If not, the fix is tagging,
+   not engineering — one more `#creative` on a hub, and re-measure.
+2. **Which commands do you actually miss?** If the answer is "`show` on a page I
+   know the id of", that argues for Option 1's output filter. If it's "nothing",
+   Option 0 is the whole feature.
+
+Only build the shim when a specific miss motivates it.

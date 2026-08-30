@@ -311,11 +311,16 @@ This is the real answer to "scope a search to some specified part of the graph."
 → exactly the 6 descendants. **The decoy is excluded**, despite living on the same
 page and matching on title. That is the proof the scope is real.
 
-> **No built-in rules on this path.** Logseq's own rules (`parent`, `tags`, …)
-> are *not* auto-injected into `logseq query`. Calling one without a rules var
-> fails immediately: `Failure(Missing rules var '%' in :in)`. This corrected an
-> earlier claim in CLAUDE.md; fact 4 there now carries the corrected version.
-> The Electron `/api` datascript endpoint may inject the rule set — untested.
+> **Built-in rules are available — put `%` LAST in `:in`.** The CLI injects
+> `db-query-dsl-rules` on exactly that condition
+> (`query.cljs:333-334`, `(= '% (last (:in query-map)))`). So
+> `:in $ ?root %` with `--inputs '[58429]'` lets you write `(parent ?root ?b)`
+> with no rules of your own; `:in $ % ?root` fails with a misleading
+> `Too few inputs passed`, which is a *placement* error, not a missing feature.
+> Vocabulary: `parent`, `tags`, `page`, `page-ref`, `has-ref`, `self-ref`,
+> `alias`, `block-content`, `property` (+ ref/scalar variants), `task`,
+> `priority`, `between`, `class-extends`. Passing your own rules positionally
+> still works and is what the example above does.
 
 **(d) By tag / class.** Scope to everything on pages carrying a tag:
 ```
