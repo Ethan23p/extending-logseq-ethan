@@ -78,11 +78,40 @@ This bites anyone writing a generic post-processor.
 | `list *`, `search *` | a **column table** with a `Count: N` footer |
 | `show` | a rendered **tree** with ancestor breadcrumbs and `├──` glyphs |
 
-  The `list`/`search` table is **lossy beyond the colon issue**: timestamps are
-  rendered as relative strings (`1 hour ago`, `2 days ago`), not epoch ms, and
-  long titles are truncated with an ellipsis (`…`). Never parse it. It is for
-  reading, and it is genuinely good at that — `list page -o human` shows id,
-  title, ident and both timestamps in far less space than the JSON.
+### Human mode is the right default, and its ids are exact
+
+**`db/id` is first-class in every human rendering, and is not lossy.** It is the
+line prefix in `show`'s tree, the first column of the `list`/`search` table, and
+present in `query`'s EDN. `grep -oE '^[0-9]+'` over a human `show` is a complete,
+correct id extraction. **Do not reach for `-o json` merely to obtain ids** — that
+is the single most common reason to over-use JSON, and it is unnecessary.
+
+What *is* lossy in the human table is narrow and specific: timestamps render as
+relative strings (`1 hour ago`), not epoch ms, and long titles are elided with
+`…`. Parse the id column freely; do not parse those two fields.
+
+**JSON's bulk is concentrated in `show`, and it is the ref expansion (§4) doing
+it.** For `[[Logseq-Interface]]` at `--level 10 --linked-references false`:
+
+| | human | json |
+|---|---|---|
+| bytes | 26,746 | 75,965 (**2.8×**) |
+| `db/id` occurrences | 175 | **682** |
+
+Both renderings describe the same 175 nodes. JSON's extra 507 ids are ref
+targets re-pulled at `[*]` — so for the id-extraction task JSON is not merely
+bigger, it is *ambiguous*, mixing tree nodes with expanded ref stubs that a
+naive scan cannot tell apart. Human's 175 are exactly the tree.
+
+The size claim does **not** generalise to `list`, though: `list page` is 259,266
+bytes human against 214,942 json, because the table pads every column to a fixed
+width. `list`/`search` JSON carries no ref expansion and is lean. So: prefer
+human by default and for ids everywhere; reach for JSON when you need exact
+timestamps, untruncated titles, ref structure, or a machine-readable envelope.
+
+*Verify:* the two `wc -c` runs above, and
+`show --page <p> -o human | grep -cE '^[0-9]+'` against
+`show --page <p> -o json | grep -o 'db/id' | wc -l`.
 
 ### Errors: two classes, and only one of them uses the envelope
 
@@ -335,7 +364,8 @@ was recreated and got a new token.
 For anything where you intend to manipulate the result:
 
 1. `-o edn` if values round-trip into another query; `-o json` if they land in
-   JS/Python. Never `human` in a script.
+   JS/Python and you need fields beyond the id. For ids alone — including in a
+   script — human is correct, smaller, and unambiguous; see §2.
 2. `:find [(pull ?b [ …explicit forward attrs… ]) ...]` — collection spec, explicit
    selector, no `[*]`, no reverse-refs.
 3. Bind every parameter through `:in` / `--inputs`, including regex strings and

@@ -155,14 +155,39 @@ Probably the right *destination* and the wrong *first step*.
 - **Three doors, not one** (fact 7). Gating the CLI leaves the db-worker HTTP
   server (per-session port) and the Electron API on `12315` wide open. Fine for
   a good-faith agent; not a security boundary.
-- **`-o human` is the one real UX cost, and it is not uniform.** Filtering needs
-  JSON, so a shim must run the real CLI with `-o json`, filter, and re-render.
-  How hard that is depends on the command: `list`/`search` human output is a
-  plain column table with a `Count: N` footer — trivial to re-emit — while
-  `show` is a glyph tree with ancestor breadcrumbs, which is real work. A
-  sensible first cut re-renders the tables, and serves `show` as filtered JSON.
-  This cuts against the 07/14 feedback that human should be the default — a
-  genuine tension, and Ethan's call rather than a silent choice.
+- **`-o human` is *not* the cost it first appears — filter it in place.**
+  Every human rendering puts an exact `db/id` at the start of the line: the
+  prefix of each `show` tree line, the first column of the `list`/`search`
+  table. So the shim does not need to force JSON and re-render at all. It reads
+  the line's leading id, tests membership, and **rewrites the text after the
+  tree glyph** to `[redacted]` — leaving the id, the indentation and the
+  `├──`/`└──` glyphs untouched, so the tree stays structurally intact and
+  Claude can still see the shape of what it may not read.
+
+  This is line-oriented, needs no parser, and is the same few lines of code for
+  both renderings. It also removes the tension with the 07/14 feedback
+  ("default to human, not json"): the gate can keep human as the default rather
+  than fighting it. Force JSON only for `query`, which is gated at input anyway.
+
+  Demonstrated end to end with a ~10-line awk filter over real `show` output,
+  allowing `173,182,58429,58431,58433`:
+
+  ```
+  173 > Library
+  182   > Claude's Workspace
+  58429 QueryLab Root
+  58431 ├── QueryLab Alpha
+  58433 │   ├── QueryLab Alpha Leaf 1
+  58434 │   └── [redacted]
+  58432 └── [redacted]
+  58436     └── [redacted]
+  ```
+
+  Two rough edges found in the same test, both easy but worth naming so they
+  aren't rediscovered: on the `list`/`search` **table** the redacted rows lose
+  their column padding (pad the id to the header width), and the trailing
+  `Count: N` still reports the *pre-filter* total, which would quietly mislead.
+  Recompute it.
 
 - **The shim must read stderr, not just stdout.** Query-engine failures print
   bare `Failure(…)` on **stderr with no envelope, even under `-o json`**, so a
