@@ -13,34 +13,51 @@ New Logseq work gets its own subdirectory. Do not add project files at the root.
 
 ## Graph
 
-As of 2026-08-19, `logseq graph list` showed `Logseq-DB-Aurelius` as the
-default target. Names drift (an older default, `Logseq-DB-Desktop-Epictetus`,
-no longer exists) — re-run `logseq graph list` and confirm before acting on a
-graph name.
+As of 2026-08-30, `logseq graph list` shows `Logseq-DB-Aurelius` and
+`Logseq-MD-Desktop`. Names drift (an older default,
+`Logseq-DB-Desktop-Epictetus`, no longer exists) — re-run `logseq graph list`
+and confirm before acting on a graph name.
+
+Scratch graphs are free and disposable: `logseq graph create --graph scratch`,
+`logseq graph remove --graph scratch`. Test destructive or uncertain behaviour
+there, not on Aurelius.
+
+The Logseq source is checked out at `../logseq-source`. Several facts below
+cite it by file and line; those citations are checkable locally.
+
+## Reference
+
+- `research/logseq-cli-data-shape.md` — what queries return, how to bound it,
+  and what can and cannot be scoped. Supersedes the loose notes that used to
+  live in this file about output shape.
 
 ## Hard-won facts
 
-Each entry should be grounded with a validity check. Take these as suggestions until verified, fresh.
+Each entry is grounded with a validity check. Entries marked **[verified
+2026-08-30]** were re-run against the live graph or the source checkout on that
+date. Treat anything unmarked as a claim awaiting re-proof.
 
-1. **`logseq upsert block --update-properties` silently drops the ref if a
-   node-type property shares the call with any other property.** The value
-   still gets stored, and `logseq show` renders the write as completely
-   correct — only a `:block/refs` query reveals that the link never formed.
-   *Verify:* on a scratch graph, write a node property alone vs. bundled with
-   another property in one call, then run
-   `logseq --graph scratch query --query "[:find ?b :where [?b :block/refs <target-id>]]"`
-   for each. If the bundled write comes back empty, the bug is still live —
-   set node properties one per call.
+1. **A node-type property write silently drops the ref when bundled with any
+   other property in the same call.** [verified 2026-08-30] The value still
+   gets stored — identically, in both cases — and `logseq show` renders the
+   write as correct. Only a `:block/refs` query reveals the link never formed.
+   **Set node properties one per call.**
+   *Verify:* on a scratch graph, create a `--type node` property and a plain
+   one, then write to two pages — one with the node property alone, one with
+   both bundled. `[:find [?t ...] :where [?b :block/refs <target-id>] [?b
+   :block/title ?t]]` returns only the solo page, while pulling both pages
+   shows the same `{:db/id <target>}` value stored on each. Re-measured with
+   `upsert page --update-properties`; the same trap is expected on
+   `upsert block` (that is where it was first hit).
 
-2. **`--help` documents claims, not behavior.** `upsert property --help`
-   lists only `default|number|date|checkbox|url` for `--type`, but
-   `--type node` works anyway and creates a genuine node-typed property with
-   real `:block/refs`.
+2. **`--help` documents claims, not behavior.** [verified 2026-08-30]
+   `upsert property --help` lists only `default|number|date|checkbox|url` for
+   `--type`, but `--type node` works and produces a genuine node-typed
+   property — pulling it back shows `:logseq.property/type :node`.
    *Verify:* don't treat an option's absence from `--help` as proof it's
-   unsupported. Try it against a scratch graph (`logseq graph create --graph
-   scratch`, free and disposable) before believing a limitation.
+   unsupported. Try it on a scratch graph before believing a limitation.
 
-3. **A nested Agent SDK call made from inside a host Claude Code session can
+3. **[not Logseq-specific]** A nested Agent SDK call made from inside a host Claude Code session can
    silently authenticate as the host instead of failing loudly.** The host
    exports `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_*`/`CLAUDE_AGENT_*` vars that
    a spawned child inherits; unscrubbed, the child just exits 1 with no
@@ -50,91 +67,124 @@ Each entry should be grounded with a validity check. Take these as suggestions u
    the whole SDK message stream, not just the exit code, since that's where
    this failure actually showed up last time.
 
-4. **Recursive `parent` queries blow the default 10s timeout on a real graph.**
-   A `(parent ?a ?b)` join over ~50k nodes needs `--timeout-ms 180000`. The
-   failure is a bare `Failure(request timeout)` that reads like a broken query
-   rather than a slow one.
-   *Verify:* re-run the same query with a long timeout before debugging its
-   logic. Related: `server-start-failed: db-worker-node failed to publish
-   health` is transient — wait a few seconds and retry, do not go hunting.
+4. **`logseq query` injects no rules — bring your own `%`.** [verified
+   2026-08-30] Logseq's built-in rules (`parent`, `tags`, …) are *not*
+   available to the CLI. `(parent ?a ?b)` without a rules var fails instantly
+   with `Failure(Missing rules var '%' in :in)`. Pass rules as an ordinary
+   positional input: `:in $ % ?root` with `--inputs '[[[(desc ?b ?r) [?b
+   :block/parent ?r]] [(desc ?b ?r) [?b :block/parent ?m] (desc ?m ?r)]]
+   58429]'`. (An earlier version of this entry claimed `(parent …)` worked;
+   it does not, on this path. The Electron `/api` datascript route may inject
+   rules — untested.)
+   *Also:* the 10s default timeout is not enough for anything recursive or
+   graph-wide; 60000–180000 is routine, and a bare `Failure(request timeout)`
+   reads like a broken query when it is merely a slow one. Re-run long before
+   debugging logic. `server-start-failed: db-worker-node failed to publish
+   health` is transient — wait a few seconds and retry.
 
-5. **`:db/id` cannot appear as an attribute in a `:where` clause.** `[?p :db/id
-   2238]` is rejected outright. Bind entity ids through `:in` and `--inputs`
-   instead: `--query '[... :in $ ?p :where [?p :block/title]]' --inputs
-   '[2238]'`.
-   *Verify:* the CLI says so explicitly in the error, which is easy to miss
-   while assuming the query shape is wrong.
+5. **`:db/id` cannot appear as an attribute in a `:where` clause.** [verified
+   2026-08-30] `[?p :db/id 182]` is rejected outright: *":db/id cannot be used
+   as a datom attribute in :where clauses. Bind entity ids through :in and
+   --inputs."* The CLI says so explicitly, which is easy to miss while
+   assuming the query shape is wrong.
+   *Corollary:* the restriction is about the **attribute** position only. A
+   literal entity id in **value** position is fine — `[?b :block/parent 58429]`
+   works. Still prefer binding through `:in` for anything reusable.
 
 6. **A correctly scoped `:where` clause does not bound what `pull` returns.**
-   Reverse-pulls (`:block/_page`, `:block/_parent`) walk outward from a scoped
-   node into everything around it. Any filtering design that constrains only
-   `:where` is unsound.
-   *Verify:* `[:find (pull ?p [:db/id {:block/_page [:db/id :block/title]}])
-   :where (tags ?b ["creative"]) [?b :block/page ?p]]` — it returns untagged
-   siblings.
+   [verified 2026-08-30] Reverse-pulls (`:block/_page`, `:block/_parent`) walk
+   outward from a scoped node into everything around it. Any filtering design
+   that constrains only `:where` is unsound.
+   *Verify:* `[:find (pull ?p [:block/title {:block/_page [:block/title]}]) .
+   :where [?b :block/title "<some block>"] [?b :block/page ?p]]` — the `:where`
+   matches exactly one block, and the pull returns every block on its page.
+   Observed doing precisely that against a fixture on `[[Claude's Workspace]]`.
 
 7. **`logseq skill show` describes the CLI, and the CLI does not know the
    Electron API server exists.** Reading the self-docs thoroughly will not
    reveal `127.0.0.1:12315`, its `/api` and `/mcp` routes, or its bearer-token
    auth. There are three independent agent-facing doors, not one.
-   *Verify:* `src/electron/electron/server.cljs` in the Logseq source, and the
-   "API" menu in the desktop app. See docs/research/tag-scoped-graph-access.md §7.
+   *Verify:* [verified 2026-08-30] `curl -s -o /dev/null -w "%{http_code}"
+   http://127.0.0.1:12315/api` returns `401` while the app is running — the
+   server is there and wants a bearer token. Also the "API" menu in the
+   desktop app.
 
-   **Corollary — two servers, two ports, easily conflated.** The API menu's
-   `12315` is the Electron server (default from `server.cljs:21`, settable via
-   `:server/port`). The CLI talks to the db-worker-node server on a *per-session*
-   port. `LOGSEQ_CLI_BASE_URL` addresses the latter.
-   *Verify:* `logseq server list` — it prints the db-worker's current port.
-   Observed 58944 on 2026-08-23 and 62041 on 2026-08-25, same graph, same app.
+   **Corollary — two servers, two ports, easily conflated.** [verified
+   2026-08-30] The API menu's `12315` is the Electron server — confirmed at
+   `../logseq-source/src/electron/electron/server.cljs:21`,
+   `(defn get-port [] (or (cfgs/get-item :server/port) 12315))`. The CLI talks
+   to the db-worker-node server on a *per-session* port; `LOGSEQ_CLI_BASE_URL`
+   addresses the latter.
+   *Verify:* `logseq server list` prints the db-worker's current port.
+   Observed 58944 (2026-08-23), 62041 (2026-08-25), 55857 (2026-08-30) — same
+   graph, same app. Never hardcode it.
 
-8. **Parallel CLI use is safe but not faster.** Four concurrent recursive
-   queries returned identical correct results with no errors; they took 7.8s
-   against 2.6s for one, because the db-worker is single-threaded and reads
-   queue rather than overlap. Only `write-methods` take a file lock.
-   *Verify:* run the same query four times with `&` and `wait`; all four should
-   return the same count. If one fails, something changed in the worker.
+8. **Parallel CLI use is safe but not faster.** [verified 2026-08-30] Reads
+   queue in the single-threaded db-worker rather than overlapping. Four
+   concurrent copies of the same query took 1.33s against 0.50s for one, with
+   no errors. Only `write-methods` take a file lock (see 14).
+   *Verify:* time one query, then four concurrently; expect roughly linear
+   growth and identical results. If one *fails*, something changed in the worker.
 
-9. **Graph counts drift fast enough to break exact regression checks.** Every
-   deny-set figure moved within two days of ordinary journaling (523 → 565).
-   *Verify:* re-measure before trusting any count in the docs; prefer ratio
-   checks (parts 1–3 vs all four differ ~5×) over absolute numbers.
+9. **Graph counts drift fast enough to break exact regression checks.**
+   Ordinary journaling moves any figure within days. Never assert an absolute
+   count in a test or a doc; prefer ratios, or re-measure at point of use.
+   *Verify:* re-run any count quoted anywhere in this repo before relying on it.
+   This entry is the reason no other entry quotes a graph count as a constant.
 
-10. **Recursive `parent` rules are ~10x slower than doing the closure yourself.**
-    Pulling all 48,187 `:block/parent` edges flat takes 0.26s of query time and
-    653KB; the transitive closure over them runs in 64ms of JS. The equivalent
-    recursive-rule queries take ~2.6s each. Results were identical (allow 142,
-    deny 565).
-    *Verify:* `[:find ?c ?p :where [?c :block/parent ?p]]` against the recursive
-    version, and compare both counts — they must match, or Logseq's rule
-    semantics have changed.
+10. **Recursive rules are meaningfully slower than dumping the edges and doing
+    the closure yourself.** Pulling all `:block/parent` edges flat is a single
+    cheap scan; the transitive closure over them runs in tens of ms of JS.
+    An equivalent recursive-rule query costs multiples of that, and the gap
+    widens with subtree size. Use rules for clarity and one-offs; dump the flat
+    edge list inside a loop.
+    *Verify:* time `[:find (count ?c) . :where [?c :block/parent ?p]]` against
+    the recursive form over the same root and compare — both the timings and
+    the resulting sets. Measured 0.86s vs 1.87s on 2026-08-30 for a small
+    subtree; do not carry a fixed multiplier around, measure for your shape.
 
 11. **`revision` in `logseq server list` is the app build, not the data.**
-    `b09316a` is a commit in the Logseq source tree dated 2026-07-12. Useless
-    for cache invalidation; use `[:find (max ?t) :where [?b :block/updated-at ?t]]`
-    instead, comparing for **inequality** since a deletion can lower the max.
-    *Verify:* `git cat-file -t <revision>` in the logseq-source repo.
+    [verified 2026-08-30] `b09316a` is a commit in the Logseq source tree
+    (`b09316abd7`, 2026-07-12, "fix: preserve file timestamps during import"),
+    and `logseq --version` reports the same revision with a 2026-07-13 build
+    time. Useless for cache invalidation; use
+    `[:find (max ?t) . :where [?b :block/updated-at ?t]]` instead, comparing
+    for **inequality** since a deletion can lower the max.
+    *Verify:* `git cat-file -t <revision>` in `../logseq-source`.
 
 12. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
    calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
    must cover both.
    *Verify:* `cat /c/Users/Ethan/bin/logseq`.
 
-13. **`thread-api/pull` results are expanded server-side past your selector.**
-   `with-parent` (`deps/db/.../common/initial_data.cljs:61-77`) unconditionally
-   adds `:block/parent` and re-pulls every `:block/refs` target with a full
-   `[*]` selector after your pattern is honoured. Constraining the request can
-   never bound what a pull returns; anything filtering pulls must filter the
-   *result*.
-   *Verify:* pull a node with a minimal selector like `[:block/title]` and
-   check the response for expanded refs maps you never asked for.
+13. **`thread-api/pull` results are expanded server-side past your selector —
+   but this is the *pull* path only, not the query path.** [verified
+   2026-08-30] `with-parent`
+   (`../logseq-source/deps/db/src/logseq/db/common/initial_data.cljs:65-77`)
+   unconditionally adds `:block/parent` and hands off to `with-block-refs`
+   (:61-63), which re-pulls every `:block/refs` target with a literal `'[*]`
+   selector after your pattern is honoured. `logseq show` inherits this: it
+   returns fully expanded ref maps even at `--level 1`.
+   **Important scope correction:** `(pull …)` *inside* `logseq query` is
+   honoured exactly — ask for `[:block/title]` and you get one key, with refs
+   left as bare `{:db/id N}` stubs. So "constraining the request can never
+   bound a pull" is true of `show`/`thread-api/pull` and false of `query`.
+   If you want shape control, go through `query`. See
+   `research/logseq-cli-data-shape.md` §4.
+   *Verify:* pull via `query` with `[:block/title]` (one key returned), then
+   `logseq show --page <p> --level 1 -o json` (nested full maps under
+   `linked-references[].block/refs`).
 
 14. **`apply-outliner-ops` hides a raw-transact escape hatch, and is not in the
-   server's `write-methods` set.** The op vocabulary
-   (`deps/outliner/.../op.cljs:285-400`) includes a `:transact` op taking raw
-   tx-data and a `:batch-import-edn` op; any write gate admitting the method
-   must deny those ops by name. Separately, `write-methods` in
-   `db_worker_node.cljs:228-236` covers the file lock only — it is not the
-   write surface, and `apply-outliner-ops` (the CLI's only write path) is
-   absent from it.
-   *Verify:* read the op registry in `op.cljs` and the `write-methods` set;
-   neither is documented in `--help` or `skill show`.
+   server's `write-methods` set.** [verified 2026-08-30] The op vocabulary
+   (`../logseq-source/deps/outliner/src/logseq/outliner/op.cljs`, schema at
+   :108/:114, registry at :367/:370) includes a `:transact` op taking raw
+   tx-data and a `:batch-import-edn` op. Anything gating writes by method name
+   must also deny those ops by name, or it gates nothing.
+   Separately, `write-methods`
+   (`../logseq-source/src/main/frontend/worker/db_worker_node.cljs:228-236`) is
+   **only** the file-lock set — its sole use is `assert-lock-owner!` at :365.
+   It contains eight `:thread-api/*` methods and *not* `apply-outliner-ops`,
+   which is the CLI's write path. Do not mistake it for a write surface.
+   *Verify:* read the two source spans above. Neither is documented in
+   `--help` or `skill show`.

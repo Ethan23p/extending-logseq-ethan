@@ -207,11 +207,11 @@ This is the real answer to "scope a search to some specified part of the graph."
 → exactly the 6 descendants. **The decoy is excluded**, despite living on the same
 page and matching on title. That is the proof the scope is real.
 
-> **Correction to CLAUDE.md fact 4.** Logseq's built-in `(parent ?a ?b)` rule is
-> *not* auto-injected into `logseq query`. Calling it without a rules var fails
-> immediately: `Failure(Missing rules var '%' in :in)`. Whatever path fact 4 was
-> measured on (likely the Electron `/api` datascript endpoint, which does inject
-> the rule set), it does not describe the CLI. Bring your own rules.
+> **No built-in rules on this path.** Logseq's own rules (`parent`, `tags`, …)
+> are *not* auto-injected into `logseq query`. Calling one without a rules var
+> fails immediately: `Failure(Missing rules var '%' in :in)`. This corrected an
+> earlier claim in CLAUDE.md; fact 4 there now carries the corrected version.
+> The Electron `/api` datascript endpoint may inject the rule set — untested.
 
 **(d) By tag / class.** Scope to everything on pages carrying a tag:
 ```
