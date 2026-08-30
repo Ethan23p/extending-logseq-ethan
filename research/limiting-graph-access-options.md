@@ -117,13 +117,57 @@ The 49 pages are exactly a project workspace — *Agent Context Pipeline, Fallin
 Sand Game, LoreWorld, Universal Letterboxd, Pico-8 Cellular Automata…* This is
 the intended posture, already in place.
 
-**A note on the vocabulary, since the spec invites it:** the model says the only
-two meaningful relationships are ancestor and descendant. The graph disagrees
-slightly — **reference is doing real work as an association carrier here**, and
-the gate is inert without it. Suggest treating it as a third relationship,
-deliberately limited to **one hop** (refs are dense — 8,311 blocks carry them —
-so a transitive ref closure would swallow the graph, while one hop from 42 seeds
-reaches only 85).
+### The project pages are not themselves tagged — the mentions are
+
+Worth stating flatly, because the UI actively suggests otherwise. On the
+`workspace` page the list renders as:
+
+```
+37931 │   ├── [[Exercising Modern AI]] #creative
+```
+
+which reads as "this project is tagged `#creative`". It is not. The tag is on
+the **link block** (37931, on `workspace`); the page it points at
+(`Exercising Modern AI`, 23171) carries `:block/tags [{:db/id 156}]` — that is
+`Page`, and nothing else. There is exactly one node titled "creative" in the
+graph (57474), so this is not a duplicate-tag artifact.
+
+Consequence: under the plain rule — *tagged nodes plus their ancestors and
+descendants* — the seeds are **leaf link-blocks with no descendants**, and their
+ancestors are just `## AI` and the `workspace` page. That is the 216-node,
+0.4% result. The rule is not at fault and neither is the intent; the tags are
+simply one hop away from the content.
+
+### Two ways to close that gap — they yield the identical set
+
+**(A) Move the tags to the pages.** One-time: for each tagged link block, tag
+its ref target. Then the plain ancestor/descendant rule works exactly as the
+spec expects, with no special case in the gate, and the graph becomes
+self-describing — open `Exercising Modern AI` directly and `#creative` is on it.
+Arguably also truer semantically: the *project* is creative, not the *mention*
+of it.
+Verified safe on a scratch graph: `upsert page --page "<p>" --update-tags
+'["creative"]'` yields `:block/tags ["Page" "creative"]` and the `(tags …)` rule
+picks it up. ~41 writes.
+
+**(B) Keep the tags where they are, add one ref hop to the rule.** No graph
+changes; the query does the work (Option 0 above already implements this).
+
+**Both produce the same 2,569 nodes / 49 pages / 5.1%** — necessarily, since the
+hop targets are precisely the pages (A) would tag. So this is purely a question
+of where the knowledge should live: in the data, or in the gate.
+
+**Recommendation: (A), and keep (B)'s hop as well.** (A) makes the model true,
+which is worth more than it costs, and collapses the gate to the simple rule.
+(B) retained on top is then a cheap safety net for future tags placed on
+mentions — an easy habit to fall into, given the UI.
+
+**On refs more broadly:** "when is a text going to reference a concept without
+being associated with it?" is fair, but the hop must stay bounded. What is
+implemented is one hop **out of tagged seeds only** — 42 seeds reach 85 nodes.
+Following refs generally, or transitively, is a different proposition: 8,311
+blocks carry refs, and the closure would swallow the graph. Association by
+reference is safe precisely because a deliberate tag anchors it.
 
 ## The options
 
