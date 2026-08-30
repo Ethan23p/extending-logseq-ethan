@@ -60,7 +60,6 @@ This bites anyone writing a generic post-processor.
 | `query` | `{"status":"ok","data":{"result": …}}` |
 | `list *`, `search *` | `{"status":"ok","data":{"items":[ … ]}}` |
 | `show` | `{"status":"ok","data":{"root":{…},"linked-references":{…}}}` |
-| any failure | `{"status":"error","error":{"code":"…","message":"…"}}` |
 
 `--output` has three modes and they are not cosmetic:
 
@@ -70,17 +69,45 @@ This bites anyone writing a generic post-processor.
   feed a value back into a query you must re-add the `:`.
 - `edn` — same envelope as EDN, keywords intact (`:status :ok`). **Lossless.**
   Use this whenever a value will round-trip back into another query.
-- `human` — the result *unwrapped*, printed as EDN, no status envelope. Good for
-  eyeballing, bad for scripting (you cannot distinguish success from failure
-  structurally).
+- `human` — **a different rendering per command, not a uniform "unwrapped EDN".**
+  This is easy to get wrong. Only `query` prints EDN:
+
+| command | `-o human` output |
+|---|---|
+| `query` | the result as EDN, unwrapped — `[182 "Claude's Workspace"]` |
+| `list *`, `search *` | a **column table** with a `Count: N` footer |
+| `show` | a rendered **tree** with ancestor breadcrumbs and `├──` glyphs |
+
+  The `list`/`search` table is **lossy beyond the colon issue**: timestamps are
+  rendered as relative strings (`1 hour ago`, `2 days ago`), not epoch ms, and
+  long titles are truncated with an ellipsis (`…`). Never parse it. It is for
+  reading, and it is genuinely good at that — `list page -o human` shows id,
+  title, ident and both timestamps in far less space than the JSON.
+
+### Errors: two classes, and only one of them uses the envelope
+
+- **CLI validation errors** — bad options, malformed query, unknown command.
+  These honour `--output`: an envelope on **stdout** in `json`/`edn`, and
+  `Error (invalid-query): <message>` in `human`.
+- **Query-engine failures** — anything Datascript itself rejects at run time
+  (missing rules var, wrong input arity, a bad regex literal). These print bare
+  `Failure(<message>)` on **stderr**, with **no envelope, in every output mode
+  including json**. A parser that only reads stdout as JSON sees empty output
+  and no error.
+
+**Exit codes are reliable and are the thing to branch on:** `0` on success, `1`
+on both error classes (a missing page included). Beware measuring this through
+a pipe — `cmd | head` reports `head`'s status, not the CLI's.
 
 Note there is no `jq` on this machine. For JSON post-processing use
 `node -e` (Node ships with the CLI) or Python; for EDN, prefer parsing in
 Clojure/babashka rather than regexing it.
 
-*Verify:* run the same `pull` query three times with `-o json`, `-o edn`, `-o human`
-and diff. Then run `logseq list page -g <g> -o json | head -c 100` and confirm
-the key is `items`, not `result`.
+*Verify:* `logseq list page -g <g> -o human | head -3` — a table with relative
+timestamps, not EDN. Then
+`logseq query -g <g> -o json --query '[:find ?b :where (parent ?b 1)]' 2>/dev/null`
+— stdout is empty, the `Failure(…)` went to stderr despite `-o json`. Re-run
+without the pipe and check `$?` is 1.
 
 ---
 

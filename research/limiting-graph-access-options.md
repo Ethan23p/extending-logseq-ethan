@@ -155,10 +155,21 @@ Probably the right *destination* and the wrong *first step*.
 - **Three doors, not one** (fact 7). Gating the CLI leaves the db-worker HTTP
   server (per-session port) and the Electron API on `12315` wide open. Fine for
   a good-faith agent; not a security boundary.
-- **`-o human` is the one real UX cost.** Filtering requires JSON. Either force
-  JSON and accept the loss, or re-render a minimal tree for `show`. Note this
-  cuts against the 07/14 feedback that human output should be the default —
-  a genuine tension, worth Ethan's call rather than a silent choice.
+- **`-o human` is the one real UX cost, and it is not uniform.** Filtering needs
+  JSON, so a shim must run the real CLI with `-o json`, filter, and re-render.
+  How hard that is depends on the command: `list`/`search` human output is a
+  plain column table with a `Count: N` footer — trivial to re-emit — while
+  `show` is a glyph tree with ancestor breadcrumbs, which is real work. A
+  sensible first cut re-renders the tables, and serves `show` as filtered JSON.
+  This cuts against the 07/14 feedback that human should be the default — a
+  genuine tension, and Ethan's call rather than a silent choice.
+
+- **The shim must read stderr, not just stdout.** Query-engine failures print
+  bare `Failure(…)` on **stderr with no envelope, even under `-o json`**, so a
+  wrapper that parses stdout as JSON sees empty output and no error. Branch on
+  the **exit code** (`0` success, `1` for both error classes) and pass stderr
+  through untouched — error text never contains graph content, so it needs no
+  filtering, and swallowing it would blind Claude to its own mistakes.
 - **Don't move the gate deeper.** `write-methods` is only the file-lock set and
   does not contain `apply-outliner-ops`, which is the CLI's actual write path;
   and `apply-outliner-ops` carries `:transact` and `:batch-import-edn` raw

@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+        <html>
+        <head>
+            <meta charset="UTF-8">
+            <title>Limiting Graph Access &mdash; options&comma; grounded in what the CLI actually permits</title>
+            <style>
+/* From extension vscode.github */
+/*---------------------------------------------------------------------------------------------
+ *  Copyright (c) Microsoft Corporation. All rights reserved.
+ *  Licensed under the MIT License. See License.txt in the project root for license information.
+ *--------------------------------------------------------------------------------------------*/
+
+.vscode-dark img[src$=\#gh-light-mode-only],
+.vscode-light img[src$=\#gh-dark-mode-only],
+.vscode-high-contrast:not(.vscode-high-contrast-light) img[src$=\#gh-light-mode-only],
+.vscode-high-contrast-light img[src$=\#gh-dark-mode-only] {
+	display: none;
+}
+
+</style>
+            <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex/dist/katex.min.css">
+<link href="https://cdn.jsdelivr.net/npm/katex-copytex@latest/dist/katex-copytex.min.css" rel="stylesheet" type="text/css">
+        <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Microsoft/vscode/extensions/markdown-language-features/media/markdown.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/Microsoft/vscode/extensions/markdown-language-features/media/highlight.css">
+<style>
+            body {
+                font-family: -apple-system, BlinkMacSystemFont, 'Segoe WPC', 'Segoe UI', system-ui, 'Ubuntu', 'Droid Sans', sans-serif;
+                font-size: 14px;
+                line-height: 1.6;
+            }
+        </style>
+        <style>
+.task-list-item {
+    list-style-type: none;
+}
+
+.task-list-item-checkbox {
+    margin-left: -20px;
+    vertical-align: middle;
+    pointer-events: none;
+}
+</style>
+<style>
+:root {
+  --color-note: #0969da;
+  --color-tip: #1a7f37;
+  --color-warning: #9a6700;
+  --color-severe: #bc4c00;
+  --color-caution: #d1242f;
+  --color-important: #8250df;
+}
+
+</style>
+<style>
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-note: #2f81f7;
+    --color-tip: #3fb950;
+    --color-warning: #d29922;
+    --color-severe: #db6d28;
+    --color-caution: #f85149;
+    --color-important: #a371f7;
+  }
+}
+
+</style>
+<style>
+.markdown-alert {
+  padding: 0.5rem 1rem;
+  margin-bottom: 16px;
+  color: inherit;
+  border-left: .25em solid #888;
+}
+
+.markdown-alert>:first-child {
+  margin-top: 0
+}
+
+.markdown-alert>:last-child {
+  margin-bottom: 0
+}
+
+.markdown-alert .markdown-alert-title {
+  display: flex;
+  font-weight: 500;
+  align-items: center;
+  line-height: 1
+}
+
+.markdown-alert .markdown-alert-title .octicon {
+  margin-right: 0.5rem;
+  display: inline-block;
+  overflow: visible !important;
+  vertical-align: text-bottom;
+  fill: currentColor;
+}
+
+.markdown-alert.markdown-alert-note {
+  border-left-color: var(--color-note);
+}
+
+.markdown-alert.markdown-alert-note .markdown-alert-title {
+  color: var(--color-note);
+}
+
+.markdown-alert.markdown-alert-important {
+  border-left-color: var(--color-important);
+}
+
+.markdown-alert.markdown-alert-important .markdown-alert-title {
+  color: var(--color-important);
+}
+
+.markdown-alert.markdown-alert-warning {
+  border-left-color: var(--color-warning);
+}
+
+.markdown-alert.markdown-alert-warning .markdown-alert-title {
+  color: var(--color-warning);
+}
+
+.markdown-alert.markdown-alert-tip {
+  border-left-color: var(--color-tip);
+}
+
+.markdown-alert.markdown-alert-tip .markdown-alert-title {
+  color: var(--color-tip);
+}
+
+.markdown-alert.markdown-alert-caution {
+  border-left-color: var(--color-caution);
+}
+
+.markdown-alert.markdown-alert-caution .markdown-alert-title {
+  color: var(--color-caution);
+}
+
+</style>
+        
+        </head>
+        <body class="vscode-body vscode-light">
+            <span id="markdown-mermaid" aria-hidden="true" data-config="{&quot;darkModeTheme&quot;:&quot;vscode&quot;,&quot;lightModeTheme&quot;:&quot;vscode&quot;,&quot;maxTextSize&quot;:50000,&quot;clickDrag&quot;:&quot;alt&quot;,&quot;showControls&quot;:&quot;onHoverOrFocus&quot;,&quot;resizable&quot;:true,&quot;maxHeight&quot;:&quot;&quot;}"></span>
+				<h1 id="limiting-graph-access--options-grounded-in-what-the-cli-actually-permits">Limiting Graph Access — options, grounded in what the CLI actually permits</h1>
+<p>Companion to <code>logseq-cli-data-shape.md</code>. Written 2026-08-30 against the
+<code>[[Logseq-Interface]]</code> § <em>Features → Limiting Graph Access</em> writeup.</p>
+<h2 id="the-reframe">The reframe</h2>
+<p>The previous attempt read <em>&quot;without hampering their capacity for browsing and
+searching&quot;</em> as a hard boundary. Held that way, it forces a single requirement:
+<strong>preserve every command's full behaviour, and filter it.</strong> That requirement is
+unsatisfiable on this CLI, and the last effort died proving it.</p>
+<p>Ethan has since clarified the line was an aspiration, not a constraint. That
+frees the design, and the measurements below show the good answer was hiding
+behind exactly that assumption.</p>
+<h2 id="the-finding-the-design-falls-out-of">The finding the design falls out of</h2>
+<p>The four read commands do not fail the same way. They fail <em>complementarily</em>:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>can inputs bound it?</th>
+<th>can output be filtered?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>query</code></td>
+<td><strong>yes</strong> — allow-set injects into <code>:where</code>; <code>pull</code> selectors honoured exactly</td>
+<td><strong>no</strong> — a projection like <code>[:find [?t ...]]</code> returns bare titles with no <code>db/id</code> to test</td>
+</tr>
+<tr>
+<td><code>show</code> / <code>search</code> / <code>list</code></td>
+<td><strong>no</strong> — no scope argument exists; <code>show</code> re-pulls every ref at <code>[*]</code> by construction</td>
+<td><strong>yes</strong> — every entity in their output carries <code>db/id</code></td>
+</tr>
+</tbody>
+</table>
+<p>Neither mechanism covers both halves. Either one applied alone is unsound or
+crippling. <strong>Applied to the half it fits, each is sound and cheap.</strong></p>
+<p>That is the whole design. One gate was the mistake; two matched gates is the
+minimal correct thing, not a compromise.</p>
+<h3 id="both-halves-verified">Both halves verified</h3>
+<p>Allow-set injection into a query — the linchpin — works in two forms:</p>
+<pre><code>--query '[:find [?t ...] :in $ ?allow :where [?b :block/title ?t] [(contains? ?allow ?b)]]'
+--inputs '[#{58429 58431 58432}]'
+→ [&quot;QueryLab Root&quot;,&quot;QueryLab Alpha&quot;,&quot;QueryLab Beta&quot;]
+
+--query '[:find [?t ...] :in $ [?allow ...] :where [?b :block/title ?t] [(= ?b ?allow)]]'
+--inputs '[[58429 58431 58432]]'
+→ same
+</code></pre>
+<p>Prefer the second for large sets: <code>[?allow ...]</code> seeds the join rather than
+filtering after it.</p>
+<p>Note this is <strong>structural, not string splicing</strong> — the thing Ethan ruled out.
+A Datalog query is EDN: parse it, <code>conj</code> a clause onto the <code>:where</code> vector,
+<code>conj</code> a binding onto <code>:in</code>, <code>conj</code> the set onto <code>--inputs</code>. Datalog-as-data is
+precisely what makes the gate clean here.</p>
+<h2 id="computing-the-allow-set">Computing the allow-set</h2>
+<p>Cheap enough to be uninteresting:</p>
+<ol>
+<li><code>[:find [?b ...] :in $ ?tag :where [?t :block/title ?tag] [?b :block/tags ?t]]</code> — roots, per tag.</li>
+<li><code>[:find ?c ?p :where [?c :block/parent ?p]]</code> — all 48,505 parent edges, one flat scan.</li>
+<li>Transitive closure in JS.</li>
+</ol>
+<p>Measured end to end: <strong>1.87s of CLI fetch, &lt;1ms of closure.</strong> Cache it against
+<code>[:find (max ?t) . :where [?b :block/updated-at ?t]]</code>, comparing for inequality
+(<a href="http://CLAUDE.html">CLAUDE.md</a> fact 11). Do not use recursive Datalog rules for this (fact 10).</p>
+<p><code>:block/parent</code> closure subsumes page membership — descendants of page 42420 by
+parent closure = 173, blocks with <code>:block/page 42420</code> = 173, exactly equal. One
+closure covers both.</p>
+<p>Visibility rule: <strong>visible ⟺ (self or ancestor tagged <code>#creative</code>) ∧ ¬(self or
+ancestor tagged <code>#private</code>).</strong> Deny wins.</p>
+<h2 id="measured-against-the-live-graph--read-this-before-building-anything">Measured against the live graph — read this before building anything</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>#creative</code> roots</td>
+<td>42</td>
+</tr>
+<tr>
+<td><code>#private</code> roots</td>
+<td>22</td>
+</tr>
+<tr>
+<td>allow-set after closure</td>
+<td><strong>216</strong></td>
+</tr>
+<tr>
+<td>deny-set after closure</td>
+<td>293</td>
+</tr>
+<tr>
+<td>visible (allow − deny)</td>
+<td><strong>216</strong> (currently disjoint)</td>
+</tr>
+<tr>
+<td>total titled nodes</td>
+<td>50,392</td>
+</tr>
+<tr>
+<td><strong>share of graph visible</strong></td>
+<td><strong>0.4 %</strong></td>
+</tr>
+</tbody>
+</table>
+<p><strong>The mechanism is not the bottleneck; the tagging posture is.</strong> Of the 42
+<code>#creative</code> nodes, one (<code>Logseq-Interface</code>, 173 descendants) supplies nearly the
+whole allow-set. Most of the rest are bare <code>[[uuid]]</code> reference blocks in
+journals — leaves, not hubs.</p>
+<p>So the intended posture — <em>&quot;project &amp; technical hubs tagged once, all
+descendants exposed&quot;</em> — <strong>is not yet in place.</strong> Ship the gate today and Claude
+sees 0.4% of the graph and is close to useless. That is a tagging session, not
+an engineering problem, and it is the true first step. It is also good news:
+the failure mode is &quot;too closed&quot;, never &quot;accidentally open&quot;.</p>
+<h2 id="the-options">The options</h2>
+<h3 id="option-1--two-gate-shim-recommended">Option 1 — Two-gate shim <em>(recommended)</em></h3>
+<p>A wrapper named <code>logseq</code>, ahead of the real CLI in PATH.</p>
+<ul>
+<li><strong><code>query</code></strong> → structural EDN rewrite: append <code>[?allow ...]</code> to <code>:in</code>, the
+allow-set to <code>--inputs</code>, a membership clause per entity var bound in <code>:where</code>.
+Reject selectors containing reverse-refs (<code>:block/_page</code>, <code>:block/_parent</code>) —
+per fact 6 those walk outward past any scope, and rejecting is honest where
+filtering would be a lie.</li>
+<li><strong><code>show</code> / <code>search</code> / <code>list</code></strong> → run unmodified with <code>-o json</code> forced, then
+drop non-member entities. <strong>Redact rather than delete</strong>: leave
+<code>{:db/id N :redacted true}</code> so structure survives and Claude can see that
+something exists, ask about it, and not silently misread the graph as smaller
+than it is.</li>
+<li><strong>everything else</strong> — <code>--help</code>, <code>example</code>, <code>skill show</code>, <code>graph list</code>,
+<code>server list</code> — <strong>passes through untouched.</strong> This is what preserves the
+self-docs Ethan values, and it is most of the surface area.</li>
+<li><strong>writes</strong> → resolve <code>--id</code>/<code>--uuid</code>/<code>--target-id</code>/<code>--target-page</code> to a
+<code>db/id</code>, require membership in the designated workspace subtree, using the
+same closure. Reuses everything already built.</li>
+</ul>
+<p><em>Why the shim and not a Claude Code hook:</em> a <code>PreToolUse</code> hook receives the
+Bash <strong>command string</strong>, so gating there means parsing shell syntax — quoting,
+pipes, env vars. That is the string splicing Ethan ruled out, and it is fragile.
+A PATH shim receives <code>argv</code> already tokenised by the shell, and can filter
+stdout, which a pre-execution hook cannot do at all. The precedent is already
+there: <code>/c/Users/Ethan/bin/logseq</code> is <em>itself</em> a two-line shim (fact 12), so
+this is the idiomatic layer here, not the hacky one Ethan feared.</p>
+<p><em>Cost:</em> one script. The allow-set logic is ~40 lines; the rest is argv routing.</p>
+<h3 id="option-2--query-only-door">Option 2 — Query-only door</h3>
+<p>Expose one gated <code>query</code> and nothing else. Maximum soundness for minimum code —
+no output filtering, no redaction rendering, no <code>show</code> tree reconstruction.
+Genuinely austere: loses <code>show</code>'s ergonomics and the self-docs' worked examples.</p>
+<p>Worth taking seriously as <strong>the first commit of Option 1</strong> rather than a rival:
+it is Option 1 with the second gate not yet written, and it is shippable in an
+afternoon.</p>
+<h3 id="option-3--mcp-surface">Option 3 — MCP surface</h3>
+<p>Replace the CLI with a small MCP server exposing three or four gated tools.
+Cleanest conceptual boundary — the gate <em>is</em> the interface, nothing to bypass by
+construction. But it discards the CLI's self-documentation, which the Guiding
+Principles lean on hard (&quot;defer to the on-demand self-documentation as much as
+possible&quot;, &quot;no duplication of documentation provided by Logseq&quot;).</p>
+<p>Probably the right <em>destination</em> and the wrong <em>first step</em>.</p>
+<h2 id="honest-limits">Honest limits</h2>
+<ul>
+<li><strong>A shim is a guardrail, not a sandbox.</strong> Calling the real binary by absolute
+path bypasses it entirely. Given the stated threat model — unintentional
+context poisoning, and an explicit &quot;path of least resistance now, security
+later&quot; — this is the correct trade, but it should be named, not glossed.</li>
+<li><strong>Three doors, not one</strong> (fact 7). Gating the CLI leaves the db-worker HTTP
+server (per-session port) and the Electron API on <code>12315</code> wide open. Fine for
+a good-faith agent; not a security boundary.</li>
+<li><strong><code>-o human</code> is the one real UX cost.</strong> Filtering requires JSON. Either force
+JSON and accept the loss, or re-render a minimal tree for <code>show</code>. Note this
+cuts against the 07/14 feedback that human output should be the default —
+a genuine tension, worth Ethan's call rather than a silent choice.</li>
+<li><strong>Don't move the gate deeper.</strong> <code>write-methods</code> is only the file-lock set and
+does not contain <code>apply-outliner-ops</code>, which is the CLI's actual write path;
+and <code>apply-outliner-ops</code> carries <code>:transact</code> and <code>:batch-import-edn</code> raw
+escape hatches (fact 14). Gating at the CLI's argv, where those ops are simply
+not reachable, avoids that whole surface.</li>
+</ul>
+<h2 id="on-the-vocabulary">On the vocabulary</h2>
+<p>The model in <em>Ethan's Preferred Vocabulary</em> holds up against the census —
+no refinement to suggest:</p>
+<ul>
+<li><strong>node = block &amp; page &amp; tag</strong> — confirmed. One entity table; 50,392 titled
+nodes, no type attribute anywhere.</li>
+<li><strong>Role: page = block + name, may be free-standing</strong> — exactly right, and the
+hedge is load-bearing: 1,888 pages have no parent, 79 do.</li>
+<li><strong>Role: tag = a node others depend on</strong> — 30 nodes are pointed at by
+<code>:block/tags</code>. Role lives in that same attribute as ordinary tags, so &quot;each is
+a node with special properties&quot; is the literal data model, not an analogy.</li>
+<li><strong>hierarchy anchored by the child, parent singular</strong> — <code>:block/parent</code> is
+cardinality-one on the child. The vocabulary matches the schema.</li>
+</ul>
+<h2 id="recommended-next-step">Recommended next step</h2>
+<p>Not code. <strong>Tag the hubs</strong>, then re-run the measurement above. If the visible
+share doesn't reach something like 10–20% of the graph, the gate isn't worth
+building yet — and that number is one command away at any time.</p>
+
+            <script async src="https://cdn.jsdelivr.net/npm/katex-copytex@latest/dist/katex-copytex.min.js"></script>
+            
+        </body>
+        </html>
