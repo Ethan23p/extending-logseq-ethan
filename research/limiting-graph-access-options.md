@@ -146,6 +146,43 @@ possible", "no duplication of documentation provided by Logseq").
 
 Probably the right *destination* and the wrong *first step*.
 
+## Will it survive Logseq updating?
+
+Unevenly, and the two gates sit at opposite ends of the risk scale. Worth
+knowing before committing, since the Guiding Principles note the CLI is
+"evolving rapidly."
+
+**The query gate is on bedrock.** It depends on: Datalog queries being EDN,
+`:in` / `--inputs` positional binding, and `:block/parent` / `:block/tags`
+existing. Those are the data model and the Datascript contract, not CLI surface
+— they change only if Logseq re-architects the graph, in which case everything
+in this repo is void anyway. It also **fails loudly**: if input arity or clause
+shape breaks, the query errors (`Too few inputs passed`, exit 1). It cannot
+silently start returning ungated data.
+
+**The output gate is the brittle half**, because it depends on a *rendering* —
+the human tree glyphs and table columns — which is presentation, exactly the
+kind of thing a CLI changes without ceremony. Two mitigations, and they matter
+more than the gate's cleverness:
+
+1. **Fail closed** (above). Then a rendering change costs legibility, not
+   secrecy.
+2. **Pin a canary.** One fixture page with known ids; assert on startup that
+   filtered output redacts what it should. It runs in well under a second and
+   turns a silent format drift into a startup failure.
+
+**What breaks noisily and is therefore fine:** new subcommands (unrecognised →
+route to deny or pass-through-unfiltered by explicit policy, not by accident);
+renamed flags (the shim's argv routing errors out); a changed error format
+(errors carry no graph content, so pass stderr through untouched).
+
+**The honest summary:** the query gate is close to permanent; the output gate
+should be assumed to need occasional maintenance, and should be *built to fail
+in the safe direction* so that maintenance is prompted by visible
+over-redaction rather than discovered after a leak. That asymmetry is another
+argument for Option 2 as the first commit — the durable half is also the half
+that is faster to build.
+
 ## Honest limits
 
 - **A shim is a guardrail, not a sandbox.** Calling the real binary by absolute
@@ -188,6 +225,23 @@ Probably the right *destination* and the wrong *first step*.
   their column padding (pad the id to the header width), and the trailing
   `Count: N` still reports the *pre-filter* total, which would quietly mislead.
   Recompute it.
+
+  **And one that is not cosmetic: the naive filter fails OPEN.** The first
+  version passed any line it did not recognise straight through. Fed a line
+  where the id was not the prefix, it emitted the content verbatim:
+
+  ```
+  $ printf 'QueryLab Secret Thing (id moved to end) 58432\n' | awk -f redact.awk
+  QueryLab Secret Thing (id moved to end) 58432        # leaked
+  ```
+
+  That is exactly backwards for a gate, and it is the failure mode a Logseq
+  rendering change would trigger. **Invert it: a line survives verbatim only if
+  it carries an allowed leading id or matches a known structural pattern
+  (header, `Count:`, blank); everything else is redacted.** Re-tested, the same
+  input now yields `[redacted: unrecognised line]` while real output is
+  unchanged. A rendering change then degrades to over-redaction — visibly
+  annoying, never a leak.
 
 - **The shim must read stderr, not just stdout.** Query-engine failures print
   bare `Failure(…)` on **stderr with no envelope, even under `-o json`**, so a

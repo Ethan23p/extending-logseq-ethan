@@ -14,6 +14,38 @@ Remove it with `logseq remove block --graph Logseq-DB-Aurelius --id '[<root-id>,
 
 ---
 
+## 0. Start here — is what came back id-shaped?
+
+If you intend to manipulate CLI output, one question predicts almost everything:
+**does the returned data carry entity identity, or is it just values?**
+
+The graph is one flat table of ~50k **nodes** (block & page & tag — see §1).
+A CLI result is therefore one of two things:
+
+- **A bundle of nodes.** Every item carries a `db/id`. You can include, exclude,
+  join, re-fetch, diff — identity travels with the data. `show`, `list` and
+  `search` return *only* this shape, always.
+- **A bundle of values.** `[:find [?t ...]]` returns bare titles. `(count ?e)`
+  returns a number. Identity was projected away and **cannot be recovered from
+  the result**. Only `query` can produce this shape — and it does so whenever
+  you don't ask for ids.
+
+That is the whole of it. Three of the four read commands are id-shaped by
+construction; `query` is id-shaped only if you write it that way
+(`(pull ?b [:db/id …])` or `:find ?b`).
+
+**Practical consequence:** anything you want to do *to* a result set — filter it,
+gate it, cache it, diff it across runs — should be expressed over ids, and you
+should make your queries id-shaped so that it can be. A query that projects
+titles has thrown away the handle before you got it back.
+
+**Ids are not a JSON thing.** They are equally exact in human output — the line
+prefix in `show`'s tree, the first column of the `list`/`search` table — and
+cheaper to get there (§2). Choosing `human` vs `json` is choosing *how many
+fields ride along with the id*, not whether identity is present.
+
+---
+
 ## 1. There is no node/block distinction in the returned data
 
 The graph is one flat entity table. "Page", "tag", "task", "block" are not
@@ -108,6 +140,22 @@ bytes human against 214,942 json, because the table pads every column to a fixed
 width. `list`/`search` JSON carries no ref expansion and is lean. So: prefer
 human by default and for ids everywhere; reach for JSON when you need exact
 timestamps, untruncated titles, ref structure, or a machine-readable envelope.
+
+### But human *is* a compromise — on fields, not on ids
+
+Do not over-read the above. Human output is a strict and fairly aggressive
+**subset**. For one block, human gives id, title, and ancestor breadcrumbs
+(plus `#Tags` where present) — three fields. The same block in JSON carries
+eleven:
+
+`db/id`, `block/title`, `block/uuid`, `block/parent`, `block/page`,
+`block/order`, `block/refs`, `block/created-at`, `block/updated-at`,
+`block/tx-id`, `logseq.property/created-by-ref`
+
+So: **identity is lossless in human; everything else is heavily reduced.** If
+you need refs, ordering, properties, timestamps or uuids, JSON is not optional.
+The correct summary is "human is the right default and the right way to get
+ids", *not* "human and JSON carry the same information."
 
 *Verify:* the two `wc -c` runs above, and
 `show --page <p> -o human | grep -cE '^[0-9]+'` against
