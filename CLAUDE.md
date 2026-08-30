@@ -7,11 +7,7 @@ is workspace-wide: it applies to any work against the graph, not to one project.
 
 ## Projects
 
-- **[Limited-Graph-Access/](Limited-Graph-Access/)** — giving AI agents access to
-  only the creative parts of the graph. A scoping proxy plus two Claude Code
-  hooks. Read [Limited-Graph-Access/CLAUDE.md](Limited-Graph-Access/CLAUDE.md)
-  before touching anything in that directory; it is mid-transition from v0.1 to
-  v0.2 and the code does not currently match the intended model.
+- stub
 
 New Logseq work gets its own subdirectory. Do not add project files at the root.
 
@@ -24,8 +20,7 @@ graph name.
 
 ## Hard-won facts
 
-Each entry: the claim, then a cheap way to check it's still true rather than
-taking it on faith.
+Each entry should be grounded with a validity check. Take these as suggestions until verified, fresh.
 
 1. **`logseq upsert block --update-properties` silently drops the ref if a
    node-type property shares the call with any other property.** The value
