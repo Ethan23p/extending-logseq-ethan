@@ -70,7 +70,7 @@ closure covers both.
 Visibility rule: **visible ⟺ (self or ancestor tagged `#creative`) ∧ ¬(self or
 ancestor tagged `#private`).** Deny wins.
 
-## Measured against the live graph — read this before building anything
+## Measured against the live graph (SUPERSEDED — see the next section)
 
 | | |
 |---|---|
@@ -93,81 +93,66 @@ sees 0.4% of the graph and is close to useless. That is a tagging session, not
 an engineering problem, and it is the true first step. It is also good news:
 the failure mode is "too closed", never "accidentally open".
 
-## Correction: association travels by reference, and the tagging is correct
+## Resolved: the tags now sit on the pages, and the simple rule works
 
-The 0.4% figure above was **my measurement error, not a tagging problem.**
-I closed over `:block/parent` only. Looking at what the 42 `#creative` nodes
-actually are: 41 of them are blocks on a page called `workspace` whose titles
-are bare `[[uuid]]` refs, each **pointing at** a project page — "Exercising
-Modern AI", "mobile game dev", "Light Desktop Quote App". The tag sits on a
-*link*; the content is one `:block/refs` hop away, not underneath.
+*Superseding the 0.4% figure above, which was measured before this was settled.*
 
-Re-measured with that hop (tagged node → its refs, skipping tag/class nodes →
-descendants and ancestors of either):
-
-| | descendants only | **with one ref hop** |
-|---|---|---|
-| seed nodes | 42 | 85 |
-| visible nodes | 216 | **2,569** |
-| visible pages | 4 | **49** |
-| share of graph | 0.4 % | **5.1 %** |
-| allow ∩ deny | 0 | **0** |
-
-The 49 pages are exactly a project workspace — *Agent Context Pipeline, Falling
-Sand Game, LoreWorld, Universal Letterboxd, Pico-8 Cellular Automata…* This is
-the intended posture, already in place.
-
-### The project pages are not themselves tagged — the mentions are
-
-Worth stating flatly, because the UI actively suggests otherwise. On the
-`workspace` page the list renders as:
+**What was wrong.** The `#creative` tags were on **link blocks**, not on the
+pages they pointed at. On the `workspace` page the list renders as
 
 ```
 37931 │   ├── [[Exercising Modern AI]] #creative
 ```
 
-which reads as "this project is tagged `#creative`". It is not. The tag is on
-the **link block** (37931, on `workspace`); the page it points at
-(`Exercising Modern AI`, 23171) carries `:block/tags [{:db/id 156}]` — that is
-`Page`, and nothing else. There is exactly one node titled "creative" in the
-graph (57474), so this is not a duplicate-tag artifact.
+which reads as "this project is tagged", but the tag was on the mention; the
+target page (`Exercising Modern AI`, 23171) carried only `#Page`. Under the
+plain rule the seeds were therefore **leaf links with no descendants**, which is
+the entire reason the first measurement came back at 0.4%. Neither the rule nor
+the intent was at fault — the tags were one hop from the content.
 
-Consequence: under the plain rule — *tagged nodes plus their ancestors and
-descendants* — the seeds are **leaf link-blocks with no descendants**, and their
-ancestors are just `## AI` and the `workspace` page. That is the 216-node,
-0.4% result. The rule is not at fault and neither is the intent; the tags are
-simply one hop away from the content.
+This is a genuinely nasty thing to notice from inside Logseq, because the
+`#creative` page's linked-references list looks the same either way: a mention
+of a page and an association with it are the same `:block/refs` edge. The
+distinguishing fact is only visible by pulling `:block/tags` on the target.
 
-### Two ways to close that gap — they yield the identical set
+**What changed.** Ethan re-tagged: all 42 `#creative` nodes are now **pages**
+(previously 1 of 42). `Exercising Modern AI` now reads `["Page" "creative"]`.
 
-**(A) Move the tags to the pages.** One-time: for each tagged link block, tag
-its ref target. Then the plain ancestor/descendant rule works exactly as the
-spec expects, with no special case in the gate, and the graph becomes
-self-describing — open `Exercising Modern AI` directly and `#creative` is on it.
-Arguably also truer semantically: the *project* is creative, not the *mention*
-of it.
-Verified safe on a scratch graph: `upsert page --page "<p>" --update-tags
-'["creative"]'` yields `:block/tags ["Page" "creative"]` and the `(tags …)` rule
-picks it up. ~41 writes.
+**Re-measured, plain rule — tagged nodes + ancestors + descendants, no ref hop:**
 
-**(B) Keep the tags where they are, add one ref hop to the rule.** No graph
-changes; the query does the work (Option 0 above already implements this).
+| | before re-tagging | **after** |
+|---|---|---|
+| tagged nodes that are pages | 1 / 42 | **42 / 42** |
+| visible nodes | 216 | **2,521** |
+| visible pages | 4 | **46** |
+| share of graph | 0.4 % | **5.0 %** |
+| allow ∩ deny | 0 | **0** |
 
-**Both produce the same 2,569 nodes / 49 pages / 5.1%** — necessarily, since the
-hop targets are precisely the pages (A) would tag. So this is purely a question
-of where the knowledge should live: in the data, or in the gate.
+**The ref hop is now unnecessary — drop it.** Re-running both rules against the
+re-tagged graph, the one-hop expansion adds exactly **7 nodes**, and all seven
+are schema plumbing rather than content:
 
-**Recommendation: (A), and keep (B)'s hop as well.** (A) makes the model true,
-which is worth more than it costs, and collapses the gate to the simple rule.
-(B) retained on top is then a cheap safety net for future tags placed on
-mentions — an easy habit to fall into, given the UI.
+```
+23 Alias · 24 Tags · 29510 related · 29511 Description
+38214 Spec completeness? · 38225 stub · 38243 significant
+```
 
-**On refs more broadly:** "when is a text going to reference a concept without
-being associated with it?" is fair, but the hop must stay bounded. What is
-implemented is one hop **out of tagged seeds only** — 42 seeds reach 85 nodes.
-Following refs generally, or transitively, is a different proposition: 8,311
-blocks carry refs, and the closure would swallow the graph. Association by
-reference is safe precisely because a deliberate tag anchors it.
+So the association model in *Ethan's Preferred Vocabulary* — ancestors and
+descendants, and only those — is now **correct as stated**, and the gate needs
+no third relationship. Reference-following was a workaround for tag placement,
+not a missing piece of the model. That is worth the 41 writes on its own: the
+knowledge lives in the data, and the query stays simple.
+
+**One habit to keep:** tagging a `[[link]]` block rather than the page it names
+produces exactly this silent failure, and the UI gives no hint. A periodic check
+is one query — any node tagged `#creative` that is not a page:
+
+```
+[:find [?t ...] :in $ % :where (tags ?b ["creative"])
+ (not [?b :block/name _]) [?b :block/title ?t]]
+```
+
+Expect `[]`. Anything returned is a tag that is not doing what it looks like.
 
 ## The options
 
@@ -186,7 +171,8 @@ Two capabilities make it work, both verified:
    available without hand-writing recursion.
 
 Which means the inclusion/exclusion criteria express directly in Logseq's own
-vocabulary. Working, measured at **1.27 s**:
+vocabulary — and post-re-tagging, with no ref hop. Live copy:
+`research/example-gated-cli.edn`.
 
 ```clojure
 {:custom-queries
@@ -197,13 +183,10 @@ vocabulary. Working, measured at **1.27 s**:
            :in $ ?needle %
            :where
            (tags ?seed ["creative"])
-           (or-join [?seed ?n]                      ; self, or one ref hop
-                    [(identity ?seed) ?n]
-                    (and [?seed :block/refs ?n]
-                         (not-join [?n] [_ :block/tags ?n])))
-           (or-join [?n ?b]                         ; that node, or under it
-                    [(identity ?n) ?b]
-                    (parent ?n ?b))
+           (or-join [?seed ?b]                      ; self, descendants, ancestors
+                    [(identity ?seed) ?b]
+                    (parent ?seed ?b)
+                    (parent ?b ?seed))
            [?b :block/title ?t]
            [(clojure.string/includes? ?t ?needle)]
            (not-join [?b]                           ; minus #private + descendants
@@ -213,13 +196,21 @@ vocabulary. Working, measured at **1.27 s**:
                               (parent ?p ?b)))]}}}
 ```
 
+Note `(parent ?seed ?b)` reads "?b is a descendant of ?seed", so the reversed
+third clause is what supplies ancestors.
+
 Proven to exclude, not merely to run:
 
 ```
-visible-search "QueryLab"  → []          # not under #creative
-search block   "QueryLab"  → 8 blocks    # ungated, for contrast
-visible-search "Logseq Tooling" → 2 hits, 1.27s
+visible-search "QueryLab"       → []          # untagged area
+search block   "QueryLab"       → 8 blocks    # ungated, for contrast
+visible-search "Logseq Tooling" → 3 hits, 1.98s
 ```
+
+Breadth check on a deliberately broad needle (`"the"`): **796 blocks gated
+against 17,319 ungated — a ~22× reduction.** That query is also slow (over two
+minutes end to end), so if broad substring search matters, measure it before
+relying on it; narrow needles return in ~2 s.
 
 **Why this is the best fit for the stated principles.** It defers to Logseq's
 own abstractions instead of wrapping them (Guiding Principles); it duplicates no
