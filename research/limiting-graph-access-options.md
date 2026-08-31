@@ -70,83 +70,6 @@ closure covers both.
 Visibility rule: **visible ⟺ (self or ancestor tagged `#creative`) ∧ ¬(self or
 ancestor tagged `#private`).** Deny wins.
 
-## Measured against the live graph (SUPERSEDED — see the next section)
-
-| | |
-|---|---|
-| `#creative` roots | 42 |
-| `#private` roots | 22 |
-| allow-set after closure | **216** |
-| deny-set after closure | 293 |
-| visible (allow − deny) | **216** (currently disjoint) |
-| total titled nodes | 50,392 |
-| **share of graph visible** | **0.4 %** |
-
-Of the 42 `#creative` nodes, one (`Logseq-Interface`, 173 descendants) supplies
-nearly the whole allow-set. Most of the rest are bare `[[uuid]]` reference
-blocks in journals — leaves, not hubs. See the next section for why.
-
-## Resolved: the query was checking the wrong node
-
-*Superseding the 0.4% figure above, which was measured before this was found.*
-
-The `#creative` tags were on **link blocks**, not on the pages they pointed
-at. On the `workspace` page the list renders as
-
-```
-37931 │   ├── [[Exercising Modern AI]] #creative
-```
-
-The query pulled `:block/tags` from the mention block, not from the page it
-referenced — the tag on `[[Exercising Modern AI]]` and a tag on
-`Exercising Modern AI` itself are different edges in the data, and the query
-was reading the wrong one. Under the plain rule the seeds were therefore
-**leaf links with no descendants**, which is the entire reason the first
-measurement came back at 0.4%.
-
-The `#creative` page's linked-references list looks identical either way — a
-mention of a page and a tag on it both surface as the same
-`:block/refs`-adjacent entry in that view. `:block/tags` on the actual target
-is the only place the distinction is visible, and the first query didn't
-check it there.
-
-Corrected to pull `:block/tags` from the target page: all 42 `#creative`
-associations resolve to pages directly.
-
-**Re-measured, plain rule — tagged nodes + ancestors + descendants, no ref hop:**
-
-| | before fix | **after** |
-|---|---|---|
-| tagged nodes that are pages | 1 / 42 | **42 / 42** |
-| visible nodes | 216 | **2,521** |
-| visible pages | 4 | **46** |
-| share of graph | 0.4 % | **5.0 %** |
-| allow ∩ deny | 0 | **0** |
-
-**The ref hop is unnecessary — drop it.** Re-running both rules with the
-corrected query, the one-hop expansion adds exactly **7 nodes**, and all seven
-are schema plumbing rather than content:
-
-```
-23 Alias · 24 Tags · 29510 related · 29511 Description
-38214 Spec completeness? · 38225 stub · 38243 significant
-```
-
-So the association model in *Ethan's Preferred Vocabulary* — ancestors and
-descendants, and only those — is **correct as stated**, and the gate needs no
-third relationship. Reference-following would have been a workaround for the
-query bug, not a missing piece of the model.
-
-A query that quietly reads the mention instead of the target is a trap worth
-catching early. One check: any node tagged `#creative` that is not a page:
-
-```
-[:find [?t ...] :in $ % :where (tags ?b ["creative"])
- (not [?b :block/name _]) [?b :block/title ?t]]
-```
-
-Expect `[]` on a correct read of the current data.
-
 ## Weak path vs. strong path
 
 Both options below build the same core idea — a fixed, gated grammar between
@@ -190,7 +113,7 @@ Two capabilities make it work, both verified:
    available without hand-writing recursion.
 
 Which means the inclusion/exclusion criteria express directly in Logseq's own
-vocabulary, with no ref hop. Live copy: `research/example-gated-cli.edn`.
+vocabulary. Live copy: `research/example-gated-cli.edn`.
 
 ```clojure
 {:custom-queries
