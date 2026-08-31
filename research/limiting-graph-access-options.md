@@ -219,15 +219,66 @@ authoritative; it is data, not code, so there is nothing to keep in sync with a
 CLI release; and it is trivially inspectable and revertible (one file, delete to
 undo). Minimalism in the strong sense: no new moving parts.
 
-**What it does not do:** it is a *provided capability*, not an enforced gate.
-Nothing stops an ad-hoc `--query` or a raw `show`. Given "the User is not
-adversarial" and "path of least resistance for Claude", that is very likely the
-right trade — Claude reaches for a documented, named, ergonomic query in
-preference to hand-writing Datalog, which is exactly the mechanism you want
-doing the work. Pair it with a line in the skill and it is done.
+### ⚠ Scope of effect: installing `cli.edn` governs NOTHING
 
-Cost: one `cli.edn` file. Extend by adding a `visible-page`, `visible-recent`,
-etc. as needs appear.
+The single most important thing to be clear about before installing. A
+`cli.edn` **adds** named queries. It does not **restrict** anything. Every other
+command behaves exactly as before. Demonstrated with the gated config loaded:
+
+```
+$ logseq show --config <gated> --page "Claude's Workspace" --level 2
+182   Claude's Workspace #Page              ← untagged page, returned in full
+58429 ├── QueryLab Root
+58430 └── QueryLab Decoy (same page, outside Root)
+
+$ logseq query --config <gated> --query '[:find (count ?b) . :where [?b :block/title]]'
+50445                                        ← the entire graph
+
+$ logseq search block --config <gated> --content "QueryLab Decoy"
+{"items":[{"db/id":58430, …}]}               ← untagged block, found
+```
+
+So the honest description is: **a convenient, documented, gated path that Claude
+will prefer — not a boundary.** For the stated threat model (unintentional
+context poisoning by a good-faith agent) preference may well be sufficient,
+especially paired with a line in the skill saying to use `visible-*` for
+browsing. But it is a different claim from "the CLI is now governed", and only
+Option 1's shim makes the stronger claim true.
+
+**It is also read-only.** All five queries are `query` invocations; nothing here
+touches `upsert` or `remove`. Write restriction is a separate mechanism and is
+not implemented — see *Deferred: the write gate* below.
+
+### The companion set
+
+Five queries, all verified working against the live graph
+(`research/example-gated-cli.edn`):
+
+| name | inputs | what it does |
+|---|---|---|
+| `visible-search` | `needle` | substring search over titles, gated. The workhorse. |
+| `visible-pages` | — | lists every visible page: **46**. The browsing index — the "what may I look at?" entry point. |
+| `visible-page` | `page-name` (lowercased `:block/name`) | returns one page's blocks, but only if that page is itself visible. The gated stand-in for `show --page`. |
+| `visible-check` | `db/id` | is this id visible? Returns the node, or `[]`. Lets Claude test an id found elsewhere before pulling it. |
+| `visible-recent` | `since-ms` (epoch) | visible nodes updated since a cutoff. Gated `recent-updated`. |
+
+Verified both directions where it matters:
+
+```
+visible-pages                        → 46 pages
+visible-check 23171 (Exercising Modern AI) → the node
+visible-check 58430 (QueryLab Decoy)       → []
+visible-page "exercising modern ai"        → its blocks
+visible-page "claude's workspace"          → []
+```
+
+**Gotcha found while building these:** `?now-ms` is auto-appended for
+**built-in queries only**. A custom query declaring `?now-ms` fails with
+`Too few inputs passed, expected: [$ ?days ?now-ms], got: 2`. Hence
+`visible-recent` takes an explicit epoch cutoff instead of days-ago.
+
+Cost: one `cli.edn` file. Extend with further `visible-*` entries as needs
+appear.
 
 ### Option 1 — Two-gate shim *(recommended)*
 

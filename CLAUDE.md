@@ -120,8 +120,10 @@ date. Treat anything unmarked as a claim awaiting re-proof.
    (which is how to try one without touching `~/logseq`). They appear in
    `logseq query list` marked `source: custom`, run via `query --name`, and get
    the same `%`-last rule injection as ad-hoc queries.
-   Saved queries — and *only* saved queries — also get `?now-ms` appended
-   automatically; declare it last in `:in` and don't pass it.
+   **`?now-ms` is auto-appended for built-in queries only.** A *custom* query
+   declaring `?now-ms` is not given one — it fails with `Too few inputs passed,
+   expected: [$ ?days ?now-ms], got: 2`. Take an explicit epoch cutoff as an
+   input instead of trying to use the CLI's clock.
    *Verify:* write a two-entry cli.edn to a temp path, then
    `logseq query list --config <path>` and check for the `custom` rows.
 

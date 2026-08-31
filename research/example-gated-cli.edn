@@ -1,6 +1,6 @@
 {:custom-queries
  {"visible-search"
-  {:doc "Search block titles within the visible set: nodes tagged #creative, their ancestors and descendants, minus anything at or under #private."
+  {:doc "Search block titles within the visible set (#creative ± ancestors/descendants, minus #private)."
    :inputs [{:name "needle" :optional false}]
    :query [:find [(pull ?b [:db/id :block/title]) ...]
            :in $ ?needle %
@@ -14,6 +14,69 @@
            [(clojure.string/includes? ?t ?needle)]
            (not-join [?b]
                      (tags ?p ["private"])
-                     (or-join [?p ?b]
-                              [(identity ?p) ?b]
-                              (parent ?p ?b)))]}}}
+                     (or-join [?p ?b] [(identity ?p) ?b] (parent ?p ?b)))]}
+
+  "visible-pages"
+  {:doc "List every page in the visible set. The browsing index."
+   :inputs []
+   :query [:find [(pull ?b [:db/id :block/title]) ...]
+           :in $ %
+           :where
+           (tags ?seed ["creative"])
+           (or-join [?seed ?b]
+                    [(identity ?seed) ?b]
+                    (parent ?seed ?b)
+                    (parent ?b ?seed))
+           [?b :block/name _]
+           (not-join [?b]
+                     (tags ?p ["private"])
+                     (or-join [?p ?b] [(identity ?p) ?b] (parent ?p ?b)))]}
+
+  "visible-page"
+  {:doc "Read one page's blocks, but only if that page is in the visible set."
+   :inputs [{:name "page-name" :optional false}]
+   :query [:find [(pull ?b [:db/id :block/title :block/parent :block/order]) ...]
+           :in $ ?page-name %
+           :where
+           [?pg :block/name ?page-name]
+           (tags ?seed ["creative"])
+           (or-join [?seed ?pg]
+                    [(identity ?seed) ?pg]
+                    (parent ?seed ?pg)
+                    (parent ?pg ?seed))
+           [?b :block/page ?pg]
+           (not-join [?b]
+                     (tags ?p ["private"])
+                     (or-join [?p ?b] [(identity ?p) ?b] (parent ?p ?b)))]}
+
+  "visible-check"
+  {:doc "Is this db/id visible? Returns the node if allowed, empty if not."
+   :inputs [{:name "id" :optional false}]
+   :query [:find [(pull ?b [:db/id :block/title]) ...]
+           :in $ ?b %
+           :where
+           (tags ?seed ["creative"])
+           (or-join [?seed ?b]
+                    [(identity ?seed) ?b]
+                    (parent ?seed ?b)
+                    (parent ?b ?seed))
+           (not-join [?b]
+                     (tags ?p ["private"])
+                     (or-join [?p ?b] [(identity ?p) ?b] (parent ?p ?b)))]}
+
+  "visible-recent"
+  {:doc "Nodes in the visible set updated since an epoch-ms cutoff. Custom queries do NOT get ?now-ms, so pass the cutoff yourself."
+   :inputs [{:name "since-ms" :optional false}]
+   :query [:find [(pull ?b [:db/id :block/title :block/updated-at]) ...]
+           :in $ ?since-ms %
+           :where
+           (tags ?seed ["creative"])
+           (or-join [?seed ?b]
+                    [(identity ?seed) ?b]
+                    (parent ?seed ?b)
+                    (parent ?b ?seed))
+           [?b :block/updated-at ?u]
+           [(>= ?u ?since-ms)]
+           (not-join [?b]
+                     (tags ?p ["private"])
+                     (or-join [?p ?b] [(identity ?p) ?b] (parent ?p ?b)))]}}}
