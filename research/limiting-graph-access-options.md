@@ -82,45 +82,40 @@ ancestor tagged `#private`).** Deny wins.
 | total titled nodes | 50,392 |
 | **share of graph visible** | **0.4 %** |
 
-**The mechanism is not the bottleneck; the tagging posture is.** Of the 42
-`#creative` nodes, one (`Logseq-Interface`, 173 descendants) supplies nearly the
-whole allow-set. Most of the rest are bare `[[uuid]]` reference blocks in
-journals — leaves, not hubs.
+Of the 42 `#creative` nodes, one (`Logseq-Interface`, 173 descendants) supplies
+nearly the whole allow-set. Most of the rest are bare `[[uuid]]` reference
+blocks in journals — leaves, not hubs. See the next section for why.
 
-So the intended posture — *"project & technical hubs tagged once, all
-descendants exposed"* — **is not yet in place.** Ship the gate today and Claude
-sees 0.4% of the graph and is close to useless. That is a tagging session, not
-an engineering problem, and it is the true first step. It is also good news:
-the failure mode is "too closed", never "accidentally open".
+## Resolved: the query was checking the wrong node
 
-## Resolved: the tags now sit on the pages, and the simple rule works
+*Superseding the 0.4% figure above, which was measured before this was found.*
 
-*Superseding the 0.4% figure above, which was measured before this was settled.*
-
-**What was wrong.** The `#creative` tags were on **link blocks**, not on the
-pages they pointed at. On the `workspace` page the list renders as
+The `#creative` tags were on **link blocks**, not on the pages they pointed
+at. On the `workspace` page the list renders as
 
 ```
 37931 │   ├── [[Exercising Modern AI]] #creative
 ```
 
-which reads as "this project is tagged", but the tag was on the mention; the
-target page (`Exercising Modern AI`, 23171) carried only `#Page`. Under the
-plain rule the seeds were therefore **leaf links with no descendants**, which is
-the entire reason the first measurement came back at 0.4%. Neither the rule nor
-the intent was at fault — the tags were one hop from the content.
+The query pulled `:block/tags` from the mention block, not from the page it
+referenced — the tag on `[[Exercising Modern AI]]` and a tag on
+`Exercising Modern AI` itself are different edges in the data, and the query
+was reading the wrong one. Under the plain rule the seeds were therefore
+**leaf links with no descendants**, which is the entire reason the first
+measurement came back at 0.4%.
 
-This is a genuinely nasty thing to notice from inside Logseq, because the
-`#creative` page's linked-references list looks the same either way: a mention
-of a page and an association with it are the same `:block/refs` edge. The
-distinguishing fact is only visible by pulling `:block/tags` on the target.
+The `#creative` page's linked-references list looks identical either way — a
+mention of a page and a tag on it both surface as the same
+`:block/refs`-adjacent entry in that view. `:block/tags` on the actual target
+is the only place the distinction is visible, and the first query didn't
+check it there.
 
-**What changed.** Ethan re-tagged: all 42 `#creative` nodes are now **pages**
-(previously 1 of 42). `Exercising Modern AI` now reads `["Page" "creative"]`.
+Corrected to pull `:block/tags` from the target page: all 42 `#creative`
+associations resolve to pages directly.
 
 **Re-measured, plain rule — tagged nodes + ancestors + descendants, no ref hop:**
 
-| | before re-tagging | **after** |
+| | before fix | **after** |
 |---|---|---|
 | tagged nodes that are pages | 1 / 42 | **42 / 42** |
 | visible nodes | 216 | **2,521** |
@@ -128,8 +123,8 @@ distinguishing fact is only visible by pulling `:block/tags` on the target.
 | share of graph | 0.4 % | **5.0 %** |
 | allow ∩ deny | 0 | **0** |
 
-**The ref hop is now unnecessary — drop it.** Re-running both rules against the
-re-tagged graph, the one-hop expansion adds exactly **7 nodes**, and all seven
+**The ref hop is unnecessary — drop it.** Re-running both rules with the
+corrected query, the one-hop expansion adds exactly **7 nodes**, and all seven
 are schema plumbing rather than content:
 
 ```
@@ -138,25 +133,49 @@ are schema plumbing rather than content:
 ```
 
 So the association model in *Ethan's Preferred Vocabulary* — ancestors and
-descendants, and only those — is now **correct as stated**, and the gate needs
-no third relationship. Reference-following was a workaround for tag placement,
-not a missing piece of the model. That is worth the 41 writes on its own: the
-knowledge lives in the data, and the query stays simple.
+descendants, and only those — is **correct as stated**, and the gate needs no
+third relationship. Reference-following would have been a workaround for the
+query bug, not a missing piece of the model.
 
-**One habit to keep:** tagging a `[[link]]` block rather than the page it names
-produces exactly this silent failure, and the UI gives no hint. A periodic check
-is one query — any node tagged `#creative` that is not a page:
+A query that quietly reads the mention instead of the target is a trap worth
+catching early. One check: any node tagged `#creative` that is not a page:
 
 ```
 [:find [?t ...] :in $ % :where (tags ?b ["creative"])
  (not [?b :block/name _]) [?b :block/title ?t]]
 ```
 
-Expect `[]`. Anything returned is a tag that is not doing what it looks like.
+Expect `[]` on a correct read of the current data.
+
+## Weak path vs. strong path
+
+Both options below build the same core idea — a fixed, gated grammar between
+Claude and the graph, expressed in Logseq's own vocabulary. They differ only
+in whether that grammar is *the only reachable path* or merely *the preferred
+one*.
+
+- **Weak path (Option 0).** `cli.edn` adds named, gated queries. Nothing is
+  removed: ungated `query`, `show`, `search`, `list` still work, unchanged,
+  right alongside them. This only functions as a gate if something outside
+  the mechanism — a skill, a habit — steers Claude toward the named queries
+  and away from the raw commands. Take that steering away and there is no
+  residue of gating left. Cheap, real, and worth having in the meantime, but
+  it is not an answer to "the User securely gives an AI Agent access" — it is
+  an answer to "the User makes secure access easy to reach for."
+- **Strong path (Option 1).** The same grammar, but enforced: a PATH shim
+  intercepts every call, so the gated queries are not merely offered, they
+  are what is *there*. Raw ungated access to `query`/`show`/`search`/`list`
+  stops existing on the path Claude has. This is the actual boundary the
+  Vision section asks for.
+
+The weak path is worth running to learn what Claude actually reaches for
+(see *Recommended next step*), but it should not be mistaken for the
+solution to the stated problem — it is a rehearsal for building the strong
+path with the right shape.
 
 ## The options
 
-### Option 0 — A `cli.edn` custom query *(new; recommended starting point)*
+### Option 0 — A `cli.edn` custom query *(the weak path — cheap, real, not enforced)*
 
 The most interesting thing found in this pass: **the whole gate can be one
 native saved query, with no wrapper, no shim, and no PATH games.**
@@ -171,8 +190,7 @@ Two capabilities make it work, both verified:
    available without hand-writing recursion.
 
 Which means the inclusion/exclusion criteria express directly in Logseq's own
-vocabulary — and post-re-tagging, with no ref hop. Live copy:
-`research/example-gated-cli.edn`.
+vocabulary, with no ref hop. Live copy: `research/example-gated-cli.edn`.
 
 ```clojure
 {:custom-queries
@@ -280,7 +298,7 @@ visible-page "claude's workspace"          → []
 Cost: one `cli.edn` file. Extend with further `visible-*` entries as needs
 appear.
 
-### Option 1 — Two-gate shim *(recommended)*
+### Option 1 — Two-gate shim *(the strong path — actual enforcement)*
 
 A wrapper named `logseq`, ahead of the real CLI in PATH.
 
@@ -457,18 +475,23 @@ no refinement to suggest:
 
 ## Recommended next step
 
-**Write the `cli.edn` and use it for a week.** It is one file, it costs nothing
-to abandon, and it answers the question no amount of analysis can: whether a
-named gated query is what Claude actually reaches for in practice. If it is, the
-shim may never be needed — the enforcement layer exists to catch what habit
-misses, and habit may not miss much here.
+**Build the strong path (Option 1).** The weak path was worth proving out —
+it confirmed the allow-set mechanism, the DSL rules, and the redaction
+approach all work — but it is not itself the answer to the Vision section's
+"securely gives an AI Agent access" framing, and shouldn't be shipped as if
+it were. The `cli.edn` custom queries remain useful as the reference
+implementation for the shim's `query` rewrite: the allow-set logic they prove
+out is exactly what the shim's structural EDN rewrite reuses.
 
-Two things to watch while using it, both cheap to check:
+Open before starting the shim:
 
-1. **Does 5.1% feel like enough room to browse?** If not, the fix is tagging,
-   not engineering — one more `#creative` on a hub, and re-measure.
-2. **Which commands do you actually miss?** If the answer is "`show` on a page I
-   know the id of", that argues for Option 1's output filter. If it's "nothing",
-   Option 0 is the whole feature.
+1. **Which commands would the shim need to leave reachable that Option 0
+   doesn't cover?** `visible-*` covers search/list/read by id; the shim's
+   `show`/`search`/`list` redaction path additionally needs to handle
+   whatever ergonomics those five queries don't (e.g. `show` on a page whose
+   id is already known from elsewhere).
+2. **Write gating** is designed (resolve `--id`/`--uuid`/`--target-id`/
+   `--target-page`, check subtree membership) but untested — validate it on
+   a scratch graph before it touches Aurelius.
 
 Only build the shim when a specific miss motivates it.
