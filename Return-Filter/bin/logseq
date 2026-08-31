@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# return-filter — Git Bash entry point.
+# Replaces the plain pass-through shim of the same name. Bash has no PATHEXT,
+# so this file is deliberately extensionless; PowerShell and cmd use logseq.cmd.
+exec node "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../src/main.js" "$@"

@@ -1,0 +1,156 @@
+# Return-Filter
+
+Gives an agent access to part of a Logseq graph by filtering what the CLI
+returns, rather than by constraining what it is asked.
+
+Input is unfettered — every command, every flag, every composition works
+unchanged. What comes back is compared against an allowed set and anything
+outside it is redacted in place, leaving ids and structure visible so the graph
+never appears smaller than it is.
+
+Writes are the mirror image: a write names its target in argv, so it is checked
+before it runs and refused if it falls outside the workspace.
+
+See [PLAN.md](PLAN.md) for the design and for the approaches already ruled out.
+
+## Requirements
+
+- Node 18+ (developed against 22).
+- The Logseq CLI installed. The real binary is located by config, defaulting to
+  the paths that `WindowsApps/logseq.cmd` uses.
+
+## Install
+
+Installation replaces the `logseq` on your PATH, so every call on the machine
+goes through the filter afterwards. Run these yourself.
+
+**1. Put the package somewhere permanent** — anywhere outside a temporary
+checkout. `%USERPROFILE%\return-filter` works.
+
+**2. Back up the existing shim, if you have one.**
+
+```bash
+cp ~/bin/logseq ~/bin/logseq.bak
+```
+
+**3. Point `~/bin/logseq` at this package** (Git Bash entry point — bash has no
+PATHEXT, so this file must stay extensionless):
+
+```bash
+printf '#!/usr/bin/env bash\nexec node "%s/src/main.js" "$@"\n' \
+  "/c/Users/YOU/return-filter" > ~/bin/logseq
+chmod +x ~/bin/logseq
+```
+
+**4. Add `~/bin/logseq.cmd`** (PowerShell and cmd entry point):
+
+```bat
+@echo off
+node "C:\Users\YOU\return-filter\src\main.js" %*
+```
+
+**5. Put that directory ahead of WindowsApps on the Windows PATH.** Without
+this, PowerShell resolves `logseq` straight to the real CLI and skips the
+filter entirely — Git Bash gets `~/bin` for free from its own profile, Windows
+does not.
+
+```powershell
+[Environment]::SetEnvironmentVariable(
+  'Path',
+  'C:\Users\YOU\bin;' + [Environment]::GetEnvironmentVariable('Path', 'User'),
+  'User')
+```
+
+Open a new terminal, then confirm both shells agree:
+
+```
+bash:       which logseq          → /c/Users/YOU/bin/logseq
+powershell: (gcm logseq).Source   → C:\Users\YOU\bin\logseq.cmd
+```
+
+**6. Optionally add the bypass guard** to Claude Code settings. The shim only
+sees calls that resolve `logseq` by name; this refuses commands that reach the
+real binary directly.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "node \"C:\\Users\\YOU\\return-filter\\hooks\\guard-logseq.js\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+## Configure
+
+Copy `config.example.json` to `~/.return-filter.json`, or point
+`RETURN_FILTER_CONFIG` at it. Every key is optional; defaults are in
+`src/config.js`.
+
+| key | meaning |
+|---|---|
+| `graph` | the graph this gate describes. Commands aimed elsewhere are refused. |
+| `includeTags` | tags whose nodes, and all their descendants, are visible |
+| `excludeTags` | tags whose nodes, and all their descendants, are not — deny wins |
+| `workspacePage` | page name (lowercased) whose subtree is writable, and readable |
+| `logseqExe` / `logseqCli` | the real CLI, called directly so the shim never re-enters itself |
+
+## Verify
+
+```
+logseq search block --content "<something outside the included set>"
+```
+
+Rows come back with their ids and `[redacted]` in place of content, and
+`Count:` reports what survived rather than what was found.
+
+```
+logseq upsert block --target-id <an id outside the workspace> --content "x"
+```
+
+Refused before it runs.
+
+`logseq --help`, `logseq skill show`, `logseq example`, `logseq graph list` and
+`logseq server list` all pass through untouched, so the CLI's own documentation
+stays authoritative.
+
+## Costs, named
+
+- **`--output edn` is refused** on filtered reads. There is no EDN parser here,
+  and passing it unfiltered would be a hole. Use the default human output, or
+  `--output json`.
+- **Human-mode `query` is allowed only for aggregates.** Human `query` prints
+  EDN; numbers describing the graph's shape pass, anything else is refused with
+  a pointer to `--output json`.
+- **Redacted table rows lose their trailing column padding.** The id column
+  stays aligned; the rest does not. Cosmetic.
+- **Warm cost is about a second**, spent on one query that checks whether the
+  cached set is stale. A cold rebuild is roughly three.
+
+## Limits
+
+- A shim is a guardrail, not a sandbox. Calling the real binary by absolute path
+  goes around it; the `PreToolUse` guard covers that within Claude Code only.
+- Gating the CLI leaves the db-worker HTTP server and the Electron API on 12315
+  untouched. Three doors, one filtered.
+- The allowed set is derived state. New content is invisible until the cache
+  refreshes, which fails safe.
+
+## Uninstall
+
+Restore `~/bin/logseq.bak` over `~/bin/logseq`, delete `~/bin/logseq.cmd`,
+remove the PATH entry and the hook. Nothing else was touched.
+
+## Tests
+
+```
+node --test test/gate.test.js
+```
+
+Offline — no graph required.
