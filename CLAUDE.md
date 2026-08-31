@@ -7,7 +7,10 @@ is workspace-wide: it applies to any work against the graph, not to one project.
 
 ## Projects
 
-- stub
+- **[Return-Filter/](Return-Filter/)** — gating what an agent sees of the graph
+  by filtering the CLI's returns, leaving input unfettered. Read
+  [Return-Filter/PLAN.md](Return-Filter/PLAN.md) first; its *Closed doors*
+  section lists approaches already ruled out with reasons.
 
 New Logseq work gets its own subdirectory. Do not add project files at the root.
 
