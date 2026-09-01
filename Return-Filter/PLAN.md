@@ -110,6 +110,16 @@ hook cannot filter but can refuse.
 The shim therefore has two halves that share only the closure: an argv check
 before forwarding, and a line filter after. Neither calls the other.
 
+**Name resolution is the assumption underneath all of it**, and it has a third
+gap beyond PowerShell and absolute paths: a shell **alias or function** takes
+precedence over PATH outright. One was found on this machine at install time —
+a May-era `alias logseq=` in `.bashrc`, added for the same reason as the
+original shim — and it defeated the filter completely in Git Bash while
+PowerShell worked, which is exactly how it presented. Neither `which` nor a
+non-interactive script can see such a definition; the startup files have to be
+read directly. Anything claiming to occupy the interception point has to prove
+nothing else already occupies it.
+
 ## Out of scope
 
 - **The other two doors.** The db-worker HTTP server and the Electron API on

@@ -199,6 +199,17 @@ fi
 BIN="$HOME/bin"
 CONFIG_PATH="$HOME/.return-filter.json"
 
+# An alias or shell function beats PATH lookup outright, so either one silently
+# defeats the shim. A script cannot see interactive aliases — they are not
+# loaded in non-interactive bash — so the startup files have to be read
+# directly. `which` cannot see them either; only `type -a` can, and only in an
+# interactive shell.
+shadowing_defs() {
+  grep -Hn -E "^[[:space:]]*(alias[[:space:]]+logseq=|logseq[[:space:]]*\(\))" \
+    "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile" "$HOME/.bash_aliases" \
+    2>/dev/null || true
+}
+
 # Answers are remembered here so a re-run offers them back as defaults.
 ENV_FILE="$PKG_DIR/.install-state"
 
@@ -227,6 +238,15 @@ if [[ -f "$(cygpath -u "$RF_EXE_DEFAULT" 2>/dev/null || echo /nonexistent)" ]]; 
   note "found the real Logseq CLI at its default location"
 else
   warn "Logseq.exe not at $RF_EXE_DEFAULT — you'll be asked for the real path."
+fi
+
+SHADOW="$(shadowing_defs)"
+if [[ -n "$SHADOW" ]]; then
+  warn "a shell alias or function for 'logseq' will override the shim entirely:"
+  printf '%s\n' "$SHADOW" | sed 's/^/      /'
+  warn "remove it before this install means anything — the last stage rechecks."
+else
+  note "no shell alias or function shadowing 'logseq'"
 fi
 
 note "package: $PKG_DIR"
@@ -364,6 +384,20 @@ fi
 
 # ── 6 ──────────────────────────────────────────────────────────────────────
 stage "Verify"
+
+SHADOW="$(shadowing_defs)"
+if [[ -n "$SHADOW" ]]; then
+  warn "STILL SHADOWED. An alias or function takes precedence over PATH, so"
+  warn "'logseq' in an interactive shell bypasses the filter completely:"
+  printf '%s\n' "$SHADOW" | sed 's/^/      /'
+  printf '\n'
+  say "Remove that line, then start a new shell. Note that 'which logseq' will"
+  say "keep reporting the shim regardless — it only searches PATH. Use:"
+  note "      type -a logseq"
+  SKIPPED+=("remove the shadowing 'logseq' alias/function, then re-check with type -a")
+  printf '\n'
+fi
+
 say "Git Bash, in this session:"
 RESOLVED="$(command -v logseq || true)"
 if [[ "$RESOLVED" == "$BIN/logseq" ]]; then

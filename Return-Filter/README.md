@@ -155,6 +155,13 @@ stays authoritative.
 
 - A shim is a guardrail, not a sandbox. Calling the real binary by absolute path
   goes around it; the `PreToolUse` guard covers that within Claude Code only.
+- **A shell alias or function outranks PATH entirely**, so either one silently
+  defeats the shim while everything still looks correct. `which logseq` cannot
+  see them — it is an external program that only searches PATH — and neither can
+  a script, since aliases are not loaded in non-interactive bash. Check with
+  `type -a logseq` in an interactive shell; `install.sh` reads the startup files
+  directly. This is the failure mode to suspect first if reads come back
+  unfiltered, especially in one shell but not another.
 - Gating the CLI leaves the db-worker HTTP server and the Electron API on 12315
   untouched. Three doors, one filtered.
 - The allowed set is derived state. New content is invisible until the cache
