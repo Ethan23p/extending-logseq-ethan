@@ -20,12 +20,12 @@ const DEFAULTS = {
   // so the agent can see what it has just written.
   workspacePage: "claude's workspace",
 
-  cachePath: path.join(os.homedir(), '.return-filter-cache.json'),
+  cachePath: path.join(os.homedir(), '.bounded-graph-access-cache.json'),
 };
 
 function configPath() {
-  if (process.env.RETURN_FILTER_CONFIG) return process.env.RETURN_FILTER_CONFIG;
-  return path.join(os.homedir(), '.return-filter.json');
+  if (process.env.BOUNDED_GRAPH_ACCESS_CONFIG) return process.env.BOUNDED_GRAPH_ACCESS_CONFIG;
+  return path.join(os.homedir(), '.bounded-graph-access.json');
 }
 
 function load() {
@@ -37,7 +37,7 @@ function load() {
     } catch (e) {
       // A malformed config must not silently fall back to defaults that may
       // be wider than intended.
-      process.stderr.write(`return-filter: cannot parse ${p}: ${e.message}\n`);
+      process.stderr.write(`bounded-graph-access: cannot parse ${p}: ${e.message}\n`);
       process.exit(1);
     }
   }

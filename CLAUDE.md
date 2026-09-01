@@ -7,10 +7,10 @@ is workspace-wide: it applies to any work against the graph, not to one project.
 
 ## Projects
 
-- **[Return-Filter/](Return-Filter/)** — gating what an agent sees of the graph
-  by filtering the CLI's returns, leaving input unfettered. Read
-  [Return-Filter/PLAN.md](Return-Filter/PLAN.md) first; its *Closed doors*
-  section lists approaches already ruled out with reasons.
+- **[Bounded-Graph-Access/](Bounded-Graph-Access/)** — bounding what an agent
+  sees of the graph by filtering the CLI's returns, leaving input unfettered.
+  Read [Bounded-Graph-Access/PLAN.md](Bounded-Graph-Access/PLAN.md) first; its
+  *Closed doors* section lists approaches already ruled out with reasons.
 
 New Logseq work gets its own subdirectory. Do not add project files at the root.
 
@@ -182,10 +182,10 @@ date. Treat anything unmarked as a claim awaiting re-proof.
     for **inequality** since a deletion can lower the max.
     *Verify:* `git cat-file -t <revision>` in `../logseq-source`.
 
-12. **`logseq` on this machine resolves through Return-Filter, and PATH is not
+12. **`logseq` on this machine resolves through Bounded-Graph-Access, and PATH is not
    the only channel that decides that.** `~/bin/logseq` (Git Bash) and
    `~/bin/logseq.cmd` (PowerShell/cmd) both forward into it; the real CLI
-   underneath is `Logseq.exe` running `logseq-cli.js`. Return-Filter withholds
+   underneath is `Logseq.exe` running `logseq-cli.js`. Bounded-Graph-Access withholds
    excluded and not-included nodes from what comes back, and establishes a
    boundary around where Claude may write. A shell **alias or function
    outranks PATH entirely** — one sat in `.bashrc` for months and silently

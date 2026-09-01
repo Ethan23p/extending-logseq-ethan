@@ -197,7 +197,7 @@ else
   BIN_W="$HOME/bin"
 fi
 BIN="$HOME/bin"
-CONFIG_PATH="$HOME/.return-filter.json"
+CONFIG_PATH="$HOME/.bounded-graph-access.json"
 
 # An alias or shell function beats PATH lookup outright, so either one silently
 # defeats the shim. A script cannot see interactive aliases — they are not
@@ -225,7 +225,7 @@ pkg_version() {
 # Answers are remembered here so a re-run offers them back as defaults.
 ENV_FILE="$PKG_DIR/.install-state"
 
-banner "Return-Filter install"
+banner "Bounded-Graph-Access install"
 
 # ── 1 ──────────────────────────────────────────────────────────────────────
 stage "Preflight"
@@ -244,12 +244,12 @@ else
   warn "cygpath not found; this installer expects Git Bash on Windows."; FAIL=1
 fi
 
-RF_EXE_DEFAULT='C:\Logseq-DB-app\Logseq.exe'
-RF_CLI_DEFAULT='C:\Logseq-DB-app\resources\app.asar\js\logseq-cli.js'
-if [[ -f "$(cygpath -u "$RF_EXE_DEFAULT" 2>/dev/null || echo /nonexistent)" ]]; then
+BGA_EXE_DEFAULT='C:\Logseq-DB-app\Logseq.exe'
+BGA_CLI_DEFAULT='C:\Logseq-DB-app\resources\app.asar\js\logseq-cli.js'
+if [[ -f "$(cygpath -u "$BGA_EXE_DEFAULT" 2>/dev/null || echo /nonexistent)" ]]; then
   note "found the real Logseq CLI at its default location"
 else
-  warn "Logseq.exe not at $RF_EXE_DEFAULT — you'll be asked for the real path."
+  warn "Logseq.exe not at $BGA_EXE_DEFAULT — you'll be asked for the real path."
 fi
 
 SHADOW="$(shadowing_defs)"
@@ -264,7 +264,7 @@ fi
 PKG_VERSION="$(pkg_version)"
 note "package: $PKG_DIR"
 note "version: $PKG_VERSION"
-PRIOR_COMMIT="$(_existing RF_COMMIT || true)"
+PRIOR_COMMIT="$(_existing BGA_COMMIT || true)"
 if [[ -n "$PRIOR_COMMIT" && "$PRIOR_COMMIT" != "$PKG_VERSION" ]]; then
   note "last installed from $PRIOR_COMMIT — this package has moved since"
 fi
@@ -281,34 +281,34 @@ stage "Configure what is visible"
 say "These define the allowed set. Descendants inherit, and exclusion wins."
 printf '\n'
 
-ask RF_GRAPH "Graph name [Logseq-DB-Aurelius]:"
-RF_GRAPH="${RF_GRAPH:-Logseq-DB-Aurelius}"
+ask BGA_GRAPH "Graph name [Logseq-DB-Aurelius]:"
+BGA_GRAPH="${BGA_GRAPH:-Logseq-DB-Aurelius}"
 
 step "Tags whose nodes AND all their descendants are visible."
-ask RF_INCLUDE "Include tags, comma separated [creative]:"
-RF_INCLUDE="${RF_INCLUDE:-creative}"
+ask BGA_INCLUDE "Include tags, comma separated [creative]:"
+BGA_INCLUDE="${BGA_INCLUDE:-creative}"
 
 step "Tags that hide a node and everything under it. Exclusion beats inclusion."
-ask RF_EXCLUDE "Exclude tags, comma separated [private]:"
-RF_EXCLUDE="${RF_EXCLUDE:-private}"
+ask BGA_EXCLUDE "Exclude tags, comma separated [private]:"
+BGA_EXCLUDE="${BGA_EXCLUDE:-private}"
 
 step "The only subtree writes may touch. It is also readable, so the agent"
 step "can see what it just wrote."
-RF_WORKSPACE_DEFAULT="Claude's Workspace"
-ask RF_WORKSPACE "Workspace page name [$RF_WORKSPACE_DEFAULT]:"
-RF_WORKSPACE="${RF_WORKSPACE:-$RF_WORKSPACE_DEFAULT}"
+BGA_WORKSPACE_DEFAULT="Claude's Workspace"
+ask BGA_WORKSPACE "Workspace page name [$BGA_WORKSPACE_DEFAULT]:"
+BGA_WORKSPACE="${BGA_WORKSPACE:-$BGA_WORKSPACE_DEFAULT}"
 
-ask RF_EXE "Path to Logseq.exe [$RF_EXE_DEFAULT]:"
-RF_EXE="${RF_EXE:-$RF_EXE_DEFAULT}"
-ask RF_CLI "Path to logseq-cli.js [$RF_CLI_DEFAULT]:"
-RF_CLI="${RF_CLI:-$RF_CLI_DEFAULT}"
+ask BGA_EXE "Path to Logseq.exe [$BGA_EXE_DEFAULT]:"
+BGA_EXE="${BGA_EXE:-$BGA_EXE_DEFAULT}"
+ask BGA_CLI "Path to logseq-cli.js [$BGA_CLI_DEFAULT]:"
+BGA_CLI="${BGA_CLI:-$BGA_CLI_DEFAULT}"
 
-write_env RF_GRAPH "$RF_GRAPH"
-write_env RF_INCLUDE "$RF_INCLUDE"
-write_env RF_EXCLUDE "$RF_EXCLUDE"
-write_env RF_WORKSPACE "$RF_WORKSPACE"
-write_env RF_EXE "$RF_EXE"
-write_env RF_CLI "$RF_CLI"
+write_env BGA_GRAPH "$BGA_GRAPH"
+write_env BGA_INCLUDE "$BGA_INCLUDE"
+write_env BGA_EXCLUDE "$BGA_EXCLUDE"
+write_env BGA_WORKSPACE "$BGA_WORKSPACE"
+write_env BGA_EXE "$BGA_EXE"
+write_env BGA_CLI "$BGA_CLI"
 
 node -e '
 const fs = require("fs");
@@ -322,7 +322,7 @@ fs.writeFileSync(out, JSON.stringify({
   logseqExe: exe,
   logseqCli: cli,
 }, null, 2) + "\n");
-' "$RF_GRAPH" "$RF_INCLUDE" "$RF_EXCLUDE" "$RF_WORKSPACE" "$RF_EXE" "$RF_CLI" \
+' "$BGA_GRAPH" "$BGA_INCLUDE" "$BGA_EXCLUDE" "$BGA_WORKSPACE" "$BGA_EXE" "$BGA_CLI" \
   "$(cygpath -m "$CONFIG_PATH")"
 
 printf '  %s✓ wrote%s %s\n' "$GREEN" "$RESET" "$CONFIG_PATH"
@@ -351,28 +351,31 @@ pause "Press Enter to continue"
 # ── 4 ──────────────────────────────────────────────────────────────────────
 stage "Install the entry points"
 warn "This is the cutover. After it, every 'logseq' call in Git Bash goes"
-warn "through the filter."
+warn "through the boundary."
 printf '\n'
 say "Two files, because bash has no PATHEXT: an extensionless one for Git Bash"
 say "and a .cmd for PowerShell and cmd."
 printf '\n'
 confirm "Write $BIN/logseq and $BIN/logseq.cmd?" || { say "Skipped. Nothing changed."; exit 0; }
 
-# The stamp is the point of the tracker: `cat ~/bin/logseq` then answers both
-# questions at once — which package is live, and how old it is.
-STAMP="Return-Filter $PKG_VERSION - installed $(date "+%Y-%m-%d") from $PKG_M"
+# The stamp is the point of the tracker: `cat ~/bin/logseq` then answers three
+# questions at once — which package is live, how old it is, and how to remove
+# it. That last one is the point: a shim a human forgets about is worse than
+# no shim, so the removal command lives right where they'll find it.
+STAMP="Bounded-Graph-Access $PKG_VERSION - installed $(date "+%Y-%m-%d") from $PKG_M"
+REMOVE="Remove: bash \"$PKG_M/uninstall.sh\""
 
-printf '#!/usr/bin/env bash\n# %s\nexec node "%s/src/main.js" "$@"\n' \
-  "$STAMP" "$PKG_M" > "$BIN/logseq"
+printf '#!/usr/bin/env bash\n# %s\n# %s\nexec node "%s/src/main.js" "$@"\n' \
+  "$STAMP" "$REMOVE" "$PKG_M" > "$BIN/logseq"
 chmod +x "$BIN/logseq"
 printf '  %s✓ wrote%s %s\n' "$GREEN" "$RESET" "$BIN/logseq"
 
-printf '@echo off\r\nrem %s\r\nnode "%s\\src\\main.js" %%*\r\n' \
-  "$STAMP" "$(cygpath -w "$PKG_DIR")" > "$BIN/logseq.cmd"
+printf '@echo off\r\nrem %s\r\nrem %s\r\nnode "%s\\src\\main.js" %%*\r\n' \
+  "$STAMP" "$REMOVE" "$(cygpath -w "$PKG_DIR")" > "$BIN/logseq.cmd"
 printf '  %s✓ wrote%s %s\n' "$GREEN" "$RESET" "$BIN/logseq.cmd"
 
-write_env RF_COMMIT "$PKG_VERSION"
-write_env RF_INSTALLED "$(date "+%Y-%m-%d")"
+write_env BGA_COMMIT "$PKG_VERSION"
+write_env BGA_INSTALLED "$(date "+%Y-%m-%d")"
 printf '\n'
 pause "Press Enter to continue"
 
@@ -380,7 +383,7 @@ pause "Press Enter to continue"
 stage "Put that directory ahead of WindowsApps"
 say "Git Bash gets ~/bin for free from its own profile. Windows does not — so"
 say "without this step PowerShell resolves 'logseq' straight to the real CLI"
-say "and skips the filter entirely."
+say "and skips the boundary entirely."
 printf '\n'
 
 USER_PATH="$(powershell.exe -NoProfile -Command "[Environment]::GetEnvironmentVariable('Path','User')" 2>/dev/null | tr -d '\r' || true)"
@@ -402,7 +405,7 @@ else
       || { warn "could not set the PATH; do it by hand"; SKIPPED+=("Windows PATH: prepend $BIN_W"); }
   else
     SKIPPED+=("Windows PATH: prepend $BIN_W ahead of WindowsApps")
-    warn "skipped — PowerShell will bypass the filter until this is done"
+    warn "skipped — PowerShell will bypass the boundary until this is done"
   fi
   printf '\n'
   warn "A PATH change reaches only NEW terminals. Existing ones keep the old PATH."
@@ -415,7 +418,7 @@ stage "Verify"
 SHADOW="$(shadowing_defs)"
 if [[ -n "$SHADOW" ]]; then
   warn "STILL SHADOWED. An alias or function takes precedence over PATH, so"
-  warn "'logseq' in an interactive shell bypasses the filter completely:"
+  warn "'logseq' in an interactive shell bypasses the boundary completely:"
   printf '%s\n' "$SHADOW" | sed 's/^/      /'
   printf '\n'
   say "Remove that line, then start a new shell. Note that 'which logseq' will"
@@ -436,7 +439,8 @@ fi
 
 printf '\n'
 say "Live check — searching for something outside the included set. Rows should"
-say "come back with their ids and [redacted] in place of content."
+say "come back with their ids and [not included] (or [excluded]) in place of"
+say "content."
 printf '\n'
 "$BIN/logseq" search block --content "QueryLab" 2>&1 | sed 's/^/      /' | head -12 || true
 
@@ -451,10 +455,10 @@ pause "Press Enter to continue"
 # ── 7 ──────────────────────────────────────────────────────────────────────
 stage "Bypass guard (optional)"
 say "The shim only sees calls that resolve 'logseq' by name. A command naming"
-say "the real binary directly goes around it. This PreToolUse hook refuses"
+say "the real binary directly goes around it. This PreToolUse hook declines"
 say "those inside Claude Code."
 printf '\n'
-note "It cannot filter — PostToolUse cannot modify tool output — it only blocks."
+note "It cannot bound — PostToolUse cannot modify tool output — it only blocks."
 printf '\n'
 
 SETTINGS="$HOME/.claude/settings.json"
@@ -491,5 +495,5 @@ finish
 note "config:    $CONFIG_PATH"
 note "entry:     $BIN/logseq and $BIN/logseq.cmd"
 note "version:   $PKG_VERSION (also stamped inside both entry points)"
-note "rollback:  cp $BIN/logseq.bak $BIN/logseq && rm $BIN/logseq.cmd"
+note "uninstall: bash \"$PKG_M/uninstall.sh\" (also stamped inside both entry points)"
 printf '\n'
