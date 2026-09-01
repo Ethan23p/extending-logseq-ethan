@@ -210,6 +210,18 @@ shadowing_defs() {
     2>/dev/null || true
 }
 
+# The commit this package sits at. Stamped into the shims and the state file,
+# because a directory cannot otherwise tell you it has fallen behind — which is
+# exactly how an install goes stale without anyone noticing.
+pkg_version() {
+  local c dirty=""
+  command -v git >/dev/null 2>&1 || { printf "unknown (no git)"; return; }
+  c="$(git -C "$PKG_DIR" rev-parse --short HEAD 2>/dev/null)" \
+    || { printf "unknown (not a git checkout)"; return; }
+  [[ -n "$(git -C "$PKG_DIR" status --porcelain -- . 2>/dev/null)" ]] && dirty="+dirty"
+  printf "%s%s" "$c" "$dirty"
+}
+
 # Answers are remembered here so a re-run offers them back as defaults.
 ENV_FILE="$PKG_DIR/.install-state"
 
@@ -249,7 +261,13 @@ else
   note "no shell alias or function shadowing 'logseq'"
 fi
 
+PKG_VERSION="$(pkg_version)"
 note "package: $PKG_DIR"
+note "version: $PKG_VERSION"
+PRIOR_COMMIT="$(_existing RF_COMMIT || true)"
+if [[ -n "$PRIOR_COMMIT" && "$PRIOR_COMMIT" != "$PKG_VERSION" ]]; then
+  note "last installed from $PRIOR_COMMIT — this package has moved since"
+fi
 note "entry points will go in: $BIN"
 printf '\n'
 if (( FAIL )); then
@@ -340,12 +358,21 @@ say "and a .cmd for PowerShell and cmd."
 printf '\n'
 confirm "Write $BIN/logseq and $BIN/logseq.cmd?" || { say "Skipped. Nothing changed."; exit 0; }
 
-printf '#!/usr/bin/env bash\nexec node "%s/src/main.js" "$@"\n' "$PKG_M" > "$BIN/logseq"
+# The stamp is the point of the tracker: `cat ~/bin/logseq` then answers both
+# questions at once — which package is live, and how old it is.
+STAMP="Return-Filter $PKG_VERSION - installed $(date "+%Y-%m-%d") from $PKG_M"
+
+printf '#!/usr/bin/env bash\n# %s\nexec node "%s/src/main.js" "$@"\n' \
+  "$STAMP" "$PKG_M" > "$BIN/logseq"
 chmod +x "$BIN/logseq"
 printf '  %s✓ wrote%s %s\n' "$GREEN" "$RESET" "$BIN/logseq"
 
-printf '@echo off\r\nnode "%s\\src\\main.js" %%*\r\n' "$(cygpath -w "$PKG_DIR")" > "$BIN/logseq.cmd"
+printf '@echo off\r\nrem %s\r\nnode "%s\\src\\main.js" %%*\r\n' \
+  "$STAMP" "$(cygpath -w "$PKG_DIR")" > "$BIN/logseq.cmd"
 printf '  %s✓ wrote%s %s\n' "$GREEN" "$RESET" "$BIN/logseq.cmd"
+
+write_env RF_COMMIT "$PKG_VERSION"
+write_env RF_INSTALLED "$(date "+%Y-%m-%d")"
 printf '\n'
 pause "Press Enter to continue"
 
@@ -463,5 +490,6 @@ pause "Press Enter to finish"
 finish
 note "config:    $CONFIG_PATH"
 note "entry:     $BIN/logseq and $BIN/logseq.cmd"
+note "version:   $PKG_VERSION (also stamped inside both entry points)"
 note "rollback:  cp $BIN/logseq.bak $BIN/logseq && rm $BIN/logseq.cmd"
 printf '\n'

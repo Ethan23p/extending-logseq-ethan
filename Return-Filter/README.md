@@ -34,6 +34,19 @@ it prints the rollback command at the end.
 Run it from Git Bash — it needs `cygpath`, and it shells out to PowerShell for
 the one step that has to happen on the Windows side.
 
+**Install from where the package will permanently live.** The installer points
+the entry points at whatever directory it was run from; it never copies itself
+anywhere. So run it from a clone parked at a stable path, not from a scratch
+checkout and not from a directory you copied by hand — a copy has no way to
+tell you it has fallen behind, and the entry points will keep aiming at it.
+
+```bash
+git clone <this repo> ~/return-filter
+cd ~/return-filter/Return-Filter && ./install.sh
+```
+
+Upgrading is then `git -C ~/return-filter pull`, with nothing to re-point.
+
 <details>
 <summary>Or do it by hand</summary>
 
@@ -137,6 +150,23 @@ Refused before it runs.
 `logseq --help`, `logseq skill show`, `logseq example`, `logseq graph list` and
 `logseq server list` all pass through untouched, so the CLI's own documentation
 stays authoritative.
+
+## Which install is live
+
+Both entry points carry a stamp naming the package they point at and the commit
+it sat on, so one `cat` answers both questions:
+
+```
+$ cat ~/bin/logseq
+#!/usr/bin/env bash
+# Return-Filter a1b2c3d - installed 2026-09-01 from C:/Users/YOU/return-filter/Return-Filter
+exec node "C:/Users/YOU/return-filter/Return-Filter/src/main.js" "$@"
+```
+
+The same values go to `.install-state`, so a re-run of `install.sh` reports in
+preflight when the package has moved since it was last installed. A `+dirty`
+suffix means uncommitted changes were live at install time; `unknown (not a git
+checkout)` means the package is a loose copy, and nothing can tell you its age.
 
 ## Costs, named
 
