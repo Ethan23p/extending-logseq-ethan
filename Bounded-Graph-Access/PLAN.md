@@ -1,11 +1,11 @@
-# Return-Filter
+# Bounded-Graph-Access
 
-Gating an AI agent's view of the Logseq graph by filtering what comes back,
+Bounding an AI agent's view of the Logseq graph by filtering what comes back,
 not by constraining what goes in.
 
 ## The mechanism
 
-One filter on the CLI's return channel. Input is unfettered — every command,
+One boundary on the CLI's return channel. Input is unfettered — every command,
 every flag, every composition works unchanged.
 
 Reads are judged on the way **out**; writes on the way **in**. Two mechanisms,
@@ -13,10 +13,12 @@ one position and one piece of shared state, and they do not interact.
 
 ## Reads
 
-**State.** One set: the allowed ids — `(#creative ∪ workspace) − #private`,
-inherited down `:block/parent`, computed once and cached. The workspace is
-included so the agent can see what it has just written. Measured at ~1.9s
-fetch plus <1ms closure.
+**State.** Two sets, from the same closure: `allowed` — `(#creative ∪
+workspace) − #private`, inherited down `:block/parent`, computed once and
+cached — and `excluded`, the closure of `#private` alone, kept rather than
+discarded. Anything outside `allowed` is withheld; `excluded` says which of
+two reasons applies. The workspace is included in `allowed` so the agent can
+see what it has just written. Measured at ~1.9s fetch plus <1ms closure.
 
 Invalidated against `[:find (max ?t) :where [?b :block/updated-at ?t]]`,
 compared for **inequality** — a deletion lowers the max.
@@ -26,9 +28,9 @@ command ran.**
 
 | return carries | disposition |
 |---|---|
-| identity | filter by membership, redact the rest |
+| identity | filter by membership, withhold the rest |
 | only numbers | pass |
-| graph text without identity | refuse; ask for it id-shaped |
+| graph text without identity | decline; ask for it id-shaped |
 
 This is exhaustive because `show`, `search` and `list` are id-shaped by
 construction. Only `query` can reach rows two or three, and only on request.
@@ -37,30 +39,50 @@ construction. Only `query` can reach rows two or three, and only on request.
 an exact `db/id` at a fixed position — the prefix of a `show` tree line, the
 first column of a `list`/`search` table. One line test covers all three
 renderings. A line survives only if it carries an allowed id or matches a
-known structural shape (header, `Count:`, blank). Everything else is redacted.
+known structural shape (header, `Count:`, blank). Everything else is withheld.
 
 That orientation is the whole durability argument: when a Logseq release
-changes a rendering, the cost is over-redaction — visible and annoying — never
-a silent leak.
+changes a rendering, the cost is over-withholding — visible and annoying —
+never a silent leak.
 
-**Redact, don't remove.** The id, the indentation and the tree glyphs survive.
-A graph with visible holes produces accurate reasoning and a question; a graph
-that silently appears smaller produces confident wrong answers.
+**Withhold, don't remove.** The id, the indentation and the tree glyphs
+survive. A graph with visible holes produces accurate reasoning and a
+question; a graph that silently appears smaller produces confident wrong
+answers.
 
-An excluded **page** may be named in its marker — page titles are names, not
-sensitive, and naming them helps the agent behave well around the holes. An
-excluded **block** may not: a block's title *is* its content. The closure
-already separates them, since pages carry `:block/name`.
+**Two withheld dispositions, not one.** Everything outside `allowed` used to
+render as a single undifferentiated `[redacted]` — which told the agent
+*that* something was missing but not *why*, collapsing "this was simply never
+in scope" and "this was deliberately pulled out" into the same signal. An
+agent reasoning about the graph can use that difference: a node marked
+`[not included]` is just outside the workspace's aperture, unremarkable and
+possibly worth asking to have added; a node marked `[excluded]` was put behind
+an exclude tag on purpose, and asking about it again is a different kind of
+question. So the marker names which applies: `[not included]` for anything
+never pulled into `allowed`'s ancestry (the default), `[excluded]` for
+anything under the `excludeTags` closure specifically.
+
+An excluded or not-included **page** may be named in its marker — page titles
+are names, not sensitive, and naming them helps the agent behave well around
+the holes. A withheld **block** may not: a block's title *is* its content.
+The closure already separates them, since pages carry `:block/name`.
+
+**Runs collapse within a category, not across it.** Three or more consecutive
+flat withheld rows collapse to `… N not included …` or `… N excluded …`; a
+category change splits the run rather than blending it, since "12 withheld"
+of unstated composition would erase the same distinction the per-row markers
+exist to preserve.
 
 **Coupling surface: one fact.** Ids lead rendered lines. That is everything
-the read filter knows about Logseq.
+the read side of this boundary knows about Logseq.
 
 ## Writes
 
 A write cannot be judged on its return — the change has already happened by
 the time anything comes back. But a write names its target in argv, which a
-read's request never does. So writes gate at input, and the gate is a
-**refusal**, never a redaction: an unverifiable write does not happen.
+read's request never does. So writes are bounded at input, and the boundary
+holds by **declining**, never by withholding after the fact: an unverifiable
+write does not happen.
 
 This costs no rendering dependency at all. argv arrives already tokenised.
 
@@ -72,24 +94,25 @@ check: they inherit their position from a target that was already checked.
 
 | class | commands | disposition |
 |---|---|---|
-| content | `upsert block/page/task/asset`, `remove block/page` | gate by target membership |
-| vocabulary | `upsert tag/property`, `remove tag/property` | refuse |
-| graph | `graph create/remove/import/backup` | refuse |
+| content | `upsert block/page/task/asset`, `remove block/page` | bound by target membership |
+| vocabulary | `upsert tag/property`, `remove tag/property` | decline |
+| graph | `graph create/remove/import/backup` | decline |
 
 Vocabulary writes alter the graph's schema for everything, not just the
 workspace, so subtree membership does not bound them and there is nothing to
 check against. Graph-level commands are out of scope by construction, and
 `graph remove` is catastrophic.
 
-**Gate at argv, never deeper.** `apply-outliner-ops` — the CLI's actual write
+**Check at argv, never deeper.** `apply-outliner-ops` — the CLI's actual write
 path — carries `:transact` and `:batch-import-edn` raw escape hatches. None of
-them are reachable through argv. Gating at the operation layer means modelling
-that whole vocabulary; gating at argv means it does not exist.
+them are reachable through argv. Checking at the operation layer means
+modelling that whole vocabulary; checking at argv means it does not exist.
 
 ## Position
 
 The interception point already exists. `~/bin/logseq` is a two-line
-pass-through shim, first on the Git Bash PATH since May. It becomes the filter.
+pass-through shim, first on the Git Bash PATH since May. It becomes the
+boundary.
 
 Two gaps to close:
 
@@ -99,13 +122,13 @@ Two gaps to close:
    won't run an extensionless script — hence two files), and prepend that
    directory to the Windows PATH ahead of WindowsApps. Same directory, both
    shells, one interception point.
-2. **Direct-binary calls.** A `PreToolUse` hook refuses any invocation that
+2. **Direct-binary calls.** A `PreToolUse` hook declines any invocation that
    would route around the shim. Blocking is the only thing hooks can do —
    `PostToolUse` cannot modify or replace tool output, so there is no filter
    position at the harness boundary.
 
-The division is forced, not chosen: the shim can filter but be bypassed; the
-hook cannot filter but can refuse.
+The division is forced, not chosen: the shim can bound reads but be bypassed;
+the hook cannot bound reads but can decline a write outright.
 
 The shim therefore has two halves that share only the closure: an argv check
 before forwarding, and a line filter after. Neither calls the other.
@@ -114,7 +137,7 @@ before forwarding, and a line filter after. Neither calls the other.
 gap beyond PowerShell and absolute paths: a shell **alias or function** takes
 precedence over PATH outright. One was found on this machine at install time —
 a May-era `alias logseq=` in `.bashrc`, added for the same reason as the
-original shim — and it defeated the filter completely in Git Bash while
+original shim — and it defeated the boundary completely in Git Bash while
 PowerShell worked, which is exactly how it presented. Neither `which` nor a
 non-interactive script can see such a definition; the startup files have to be
 read directly. Anything claiming to occupy the interception point has to prove
@@ -124,15 +147,15 @@ nothing else already occupies it.
 
 - **The other two doors.** The db-worker HTTP server and the Electron API on
   12315 go around this entirely. Against drift rather than adversaries,
-  filtering the channel the agent actually uses is the job.
+  bounding the channel the agent actually uses is the job.
 - **Calling the real binary by absolute path** outside Claude Code.
 
 ## Open decisions
 
 1. **New free-standing pages.** `upsert page` can create a page with no parent,
    which is outside every subtree by construction — so the membership rule has
-   nothing to test. Default: refuse it, and have the agent create pages under a
-   workspace node via `--target-id`, which pages permit. Revisit if it bites.
+   nothing to test. Default: decline it, and have the agent create pages under
+   a workspace node via `--target-id`, which pages permit. Revisit if it bites.
 2. **Refs to excluded blocks.** With page titles permitted, the inline
    `[[title]]` substitution pass drops out — page refs are fine. A permitted
    block referencing an excluded *block* would still render that block's text
@@ -145,8 +168,9 @@ Recorded so they aren't rediscovered as promising.
 - **Separate graphs** — ruled out by Ethan.
 - **Constraining queries at input** — a scoped `:where` does not bound what
   `pull` returns; reverse-pulls walk outward past any scope.
-- **`cli.edn` custom queries as a gate** — they add named queries and govern
-  nothing; verified live with a gated config loaded. Also `query`-only.
+- **`cli.edn` custom queries as a boundary** — they add named queries and
+  govern nothing; verified live with a bounded config loaded. Also
+  `query`-only.
 - **Predicate-filtering every operation** — `show`, `search` and `list` have no
   scope argument to constrain.
 - **Proxy at the db-worker transport** — intercepts before rendering, so the
@@ -156,7 +180,7 @@ Recorded so they aren't rediscovered as promising.
 - **`PostToolUse` as the filter** — cannot modify or replace tool output; by the
   time it runs, the unfiltered result is already in context.
 - **Markdown mirror** — read/write asymmetry.
-- **Gating writes at the operation layer** — `apply-outliner-ops` carries raw
+- **Bounding writes at the operation layer** — `apply-outliner-ops` carries raw
   `:transact` and `:batch-import-edn` escape hatches that must then each be
   denied by name. argv never exposes them. Reaching deeper is what turned the
   previous attempt into 6,600 lines.

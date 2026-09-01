@@ -3,8 +3,9 @@
 const upstream = require('./upstream');
 
 // A write cannot be judged on its return — the change has already happened by
-// the time anything comes back. But a write names its target in argv, so it
-// gates at input, and the gate refuses rather than redacts.
+// the time anything comes back. But a write names its target in argv, so the
+// boundary is checked at input, and a write outside it is declined outright
+// rather than let through and then hidden.
 
 const CONTENT = new Set([
   'upsert block', 'upsert page', 'upsert task', 'upsert asset',
@@ -39,7 +40,7 @@ function parseIds(raw) {
   // `--id '[123,456]'` — an EDN/JSON vector of ids.
   const nums = trimmed.match(/\d+/g);
   if (trimmed.startsWith('[') && nums) return nums.map(Number);
-  return null; // unrecognised shape — caller refuses
+  return null; // unrecognised shape — caller declines
 }
 
 const Q_BY_UUID = '[:find ?e . :in $ ?u :where [?e :block/uuid ?u]]';
@@ -70,29 +71,29 @@ function resolveTargets(cfg, argv) {
   return { ids, unresolved };
 }
 
-function refuse(reason) {
+function decline(reason) {
   return { allow: false, reason };
 }
 
 // Returns {allow:true} or {allow:false, reason}.
 function check(cfg, scope, command, argv) {
   if (GRAPH_LEVEL.has(command)) {
-    return refuse(`\`${command}\` operates on whole graphs and is outside the workspace entirely.`);
+    return decline(`\`${command}\` operates on whole graphs and is outside the workspace boundary entirely.`);
   }
   if (VOCABULARY.has(command)) {
-    return refuse(
+    return decline(
       `\`${command}\` changes the graph's vocabulary for everything, not just the workspace, ` +
       `so workspace membership cannot bound it.`
     );
   }
   if (!CONTENT.has(command)) {
     // Unknown write surface — a new subcommand, or a rename. Deny by default.
-    return refuse(`\`${command}\` is not a recognised write command; refusing rather than guessing.`);
+    return decline(`\`${command}\` is not a recognised write command; declining rather than guessing.`);
   }
 
   const named = TARGET_FLAGS.some((f) => flagValues(argv, f).length > 0);
   if (!named) {
-    return refuse(
+    return decline(
       `\`${command}\` names no target. A new free-standing node sits outside every subtree, ` +
       `so there is nothing to check. Create it under a workspace node with --target-id.`
     );
@@ -100,17 +101,17 @@ function check(cfg, scope, command, argv) {
 
   const { ids, unresolved } = resolveTargets(cfg, argv);
   if (unresolved.length) {
-    return refuse(`cannot resolve ${unresolved.join(', ')} to an id; refusing rather than guessing.`);
+    return decline(`cannot resolve ${unresolved.join(', ')} to an id; declining rather than guessing.`);
   }
   if (!ids.length) {
-    return refuse(`no target resolved for \`${command}\`.`);
+    return decline(`no target resolved for \`${command}\`.`);
   }
 
   const outside = ids.filter((id) => !scope.workspace.has(id));
   if (outside.length) {
-    return refuse(
+    return decline(
       `target${outside.length > 1 ? 's' : ''} ${outside.join(', ')} ` +
-      `${outside.length > 1 ? 'are' : 'is'} outside the workspace.`
+      `${outside.length > 1 ? 'are' : 'is'} outside the workspace boundary.`
     );
   }
 

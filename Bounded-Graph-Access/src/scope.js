@@ -50,15 +50,19 @@ function compute(cfg) {
   for (const id of inSet) if (!outSet.has(id)) allowed.add(id);
   for (const id of wsSet) if (!outSet.has(id)) allowed.add(id);
 
-  // Page titles are names, not content, so a redacted page may be named.
+  // Page titles are names, not content, so a withheld page may be named.
   // Blocks are deliberately absent from this map.
   const pageTitles = {};
   for (const [id, title] of upstream.query(cfg, Q_PAGE_TITLES) || []) {
     if (!allowed.has(id)) pageTitles[id] = title;
   }
 
+  // outSet is kept, not discarded, so the read side can tell a deliberately
+  // excluded node apart from one that was simply never included. Both are
+  // withheld from a return; only one carries a #private-style decision.
   return {
     allowed: Array.from(allowed),
+    excluded: Array.from(outSet),
     workspace: Array.from(wsSet),
     pageTitles,
   };
@@ -98,6 +102,7 @@ function signature(cfg) {
 function hydrate(raw) {
   return {
     allowed: new Set(raw.allowed),
+    excluded: new Set(raw.excluded || []),
     workspace: new Set(raw.workspace),
     pageTitles: raw.pageTitles || {},
   };

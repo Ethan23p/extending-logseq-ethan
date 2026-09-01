@@ -3,7 +3,7 @@
 const config = require('./config');
 const upstream = require('./upstream');
 const scopeMod = require('./scope');
-const redact = require('./redact');
+const reads = require('./reads');
 const writes = require('./writes');
 
 // Global options that consume the following token.
@@ -62,7 +62,7 @@ function route(argv) {
 }
 
 function die(message) {
-  process.stderr.write(`return-filter: ${message}\n`);
+  process.stderr.write(`bounded-graph-access: ${message}\n`);
   process.exit(1);
 }
 
@@ -82,10 +82,10 @@ function main() {
   }
 
   // The allowed set describes one graph. A command aimed at another graph is
-  // outside what this gate can reason about.
+  // outside what this boundary can reason about.
   const graph = flagValue(argv, ['-g', '--graph'], null);
   if (graph !== null && graph !== cfg.graph) {
-    die(`this gate is configured for graph "${cfg.graph}"; refusing a command aimed at "${graph}".`);
+    die(`this boundary is configured for graph "${cfg.graph}"; declining a command aimed at "${graph}".`);
   }
   // The CLI has no ambient default graph. Filling in the configured one when
   // it is absent removes a papercut and guarantees the command is aimed at the
@@ -96,7 +96,7 @@ function main() {
 
   if (r.kind === 'write') {
     const verdict = writes.check(cfg, scope, r.command, argv);
-    if (!verdict.allow) die(`refused — ${verdict.reason}`);
+    if (!verdict.allow) die(`declined — ${verdict.reason}`);
     emit(upstream.run(cfg, argv, { stdio: 'inherit' }));
   }
 
@@ -111,17 +111,17 @@ function main() {
 
   if (mode === 'edn') {
     die(
-      `--output edn is not filterable by this gate (no EDN parser). ` +
+      `--output edn is not filterable by this boundary (no EDN parser). ` +
       `Use the default human output, or --output json.`
     );
   }
 
   if (mode === 'json') {
-    const out = redact.json(res.stdout, scope);
-    if (!out.ok) die(`refused — ${out.reason}`);
+    const out = reads.json(res.stdout, scope);
+    if (!out.ok) die(`declined — ${out.reason}`);
     if (r.command === 'query' && out.stats.sawString && !out.stats.sawId) {
       die(
-        `refused — this query returned content with no identity attached, so it cannot be ` +
+        `declined — this query returned content with no identity attached, so it cannot be ` +
         `checked. Ask for it id-shaped, e.g. (pull ?b [:db/id :block/title]).`
       );
     }
@@ -131,16 +131,16 @@ function main() {
   }
 
   if (r.command === 'query') {
-    // Human `query` prints EDN, which this gate does not parse. Numbers derived
-    // from the graph describe its shape, not its contents, so they pass.
-    if (redact.isAggregate(res.stdout)) emit(res);
+    // Human `query` prints EDN, which this boundary does not parse. Numbers
+    // derived from the graph describe its shape, not its contents, so they pass.
+    if (reads.isAggregate(res.stdout)) emit(res);
     die(
-      `refused — human-mode query output is EDN, which this gate does not parse. ` +
+      `declined — human-mode query output is EDN, which this boundary does not parse. ` +
       `Re-run with --output json for an id-shaped result, or ask for an aggregate.`
     );
   }
 
-  process.stdout.write(redact.human(res.stdout, scope));
+  process.stdout.write(reads.human(res.stdout, scope));
   process.stderr.write(res.stderr);
   process.exit(0);
 }

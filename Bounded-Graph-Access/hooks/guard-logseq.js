@@ -3,11 +3,11 @@
 
 // PreToolUse guard.
 //
-// The shim filters, but it only sees calls that resolve `logseq` by name.
-// A command naming the real binary directly goes around it. Blocking is the
-// one thing a hook can reliably do — PostToolUse cannot modify or replace tool
-// output, so there is no filtering position at the harness boundary — and this
-// is that block.
+// The shim bounds what comes back, but it only sees calls that resolve
+// `logseq` by name. A command naming the real binary directly goes around it.
+// Blocking is the one thing a hook can reliably do — PostToolUse cannot
+// modify or replace tool output, so there is no filtering position at the
+// harness boundary — and this is that block.
 
 const BYPASS = [
   { re: /Logseq\.exe/i, what: 'the Logseq executable directly' },
@@ -36,8 +36,8 @@ process.stdin.on('end', () => {
         hookEventName: 'PreToolUse',
         permissionDecision: 'deny',
         permissionDecisionReason:
-          `This command reaches ${hit.what}, which bypasses the graph filter. ` +
-          `Call \`logseq\` by name instead so the returns are filtered.`,
+          `This command reaches ${hit.what}, which bypasses the graph boundary. ` +
+          `Call \`logseq\` by name instead so the returns are bounded.`,
       },
     })
   );

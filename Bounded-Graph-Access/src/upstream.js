@@ -18,27 +18,28 @@ function run(cfg, args, opts = {}) {
     }
   );
   if (res.error) {
-    process.stderr.write(`return-filter: cannot run upstream CLI: ${res.error.message}\n`);
+    process.stderr.write(`bounded-graph-access: cannot run upstream CLI: ${res.error.message}\n`);
     process.exit(1);
   }
   return { code: res.status === null ? 1 : res.status, stdout: res.stdout || '', stderr: res.stderr || '' };
 }
 
-// A query issued by the filter itself. Always JSON, always unfiltered — this
-// is how the gate learns the graph, and it must not gate its own lookups.
+// A query issued by the boundary itself. Always JSON, always unfiltered — this
+// is how the boundary learns the graph's shape, and it must not bound its own
+// lookups.
 function query(cfg, edn, inputs) {
   const args = ['query', '--graph', cfg.graph, '--output', 'json', '--timeout-ms', '180000', '--query', edn];
   if (inputs !== undefined) args.push('--inputs', inputs);
   const { code, stdout, stderr } = run(cfg, args);
   if (code !== 0) {
-    process.stderr.write(`return-filter: internal query failed\n${stderr}`);
+    process.stderr.write(`bounded-graph-access: internal query failed\n${stderr}`);
     process.exit(1);
   }
   let parsed;
   try {
     parsed = JSON.parse(stdout);
   } catch (e) {
-    process.stderr.write(`return-filter: internal query returned unparseable JSON\n`);
+    process.stderr.write(`bounded-graph-access: internal query returned unparseable JSON\n`);
     process.exit(1);
   }
   return parsed && parsed.data ? parsed.data.result : undefined;
