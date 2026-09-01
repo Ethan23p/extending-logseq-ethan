@@ -2,3 +2,10 @@ node_modules/
 
 # VS Code markdown-preview exports sit next to their source .md
 *.html
+
+# Worktrees created by Claude Code sessions; the branches are the record.
+.claude/worktrees/
+
+# Language-server and linter caches, written on open.
+.clj-kondo/
+.lsp/
