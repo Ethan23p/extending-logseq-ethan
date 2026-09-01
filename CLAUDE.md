@@ -7,7 +7,10 @@ is workspace-wide: it applies to any work against the graph, not to one project.
 
 ## Projects
 
-- stub
+- **[Return-Filter/](Return-Filter/)** — gating what an agent sees of the graph
+  by filtering the CLI's returns, leaving input unfettered. Read
+  [Return-Filter/PLAN.md](Return-Filter/PLAN.md) first; its *Closed doors*
+  section lists approaches already ruled out with reasons.
 
 New Logseq work gets its own subdirectory. Do not add project files at the root.
 
@@ -179,10 +182,17 @@ date. Treat anything unmarked as a claim awaiting re-proof.
     for **inequality** since a deletion can lower the max.
     *Verify:* `git cat-file -t <revision>` in `../logseq-source`.
 
-12. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
-   calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
-   must cover both.
-   *Verify:* `cat /c/Users/Ethan/bin/logseq`.
+12. **`logseq` on this machine resolves through Return-Filter, and PATH is not
+   the only channel that decides that.** `~/bin/logseq` (Git Bash) and
+   `~/bin/logseq.cmd` (PowerShell/cmd) both forward into it; the real CLI
+   underneath is `Logseq.exe` running `logseq-cli.js`. Return-Filter withholds
+   excluded and not-included nodes from what comes back, and establishes a
+   boundary around where Claude may write. A shell **alias or function
+   outranks PATH entirely** — one sat in `.bashrc` for months and silently
+   defeated the filter in Git Bash while PowerShell worked fine.
+   *Verify:* `type -a logseq` in an interactive shell — **not** `which`, which
+   is an external program and cannot see aliases. If reads come back whole in
+   one shell but withheld in another, suspect this first.
 
 13. **`thread-api/pull` results are expanded server-side past your selector —
    but this is the *pull* path only, not the query path.** [verified

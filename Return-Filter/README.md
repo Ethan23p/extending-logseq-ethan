@@ -1,0 +1,216 @@
+# Return-Filter
+
+Gives an agent access to part of a Logseq graph by filtering what the CLI
+returns, rather than by constraining what it is asked.
+
+Input is unfettered — every command, every flag, every composition works
+unchanged. What comes back is compared against an allowed set and anything
+outside it is redacted in place, leaving ids and structure visible so the graph
+never appears smaller than it is.
+
+Writes are the mirror image: a write names its target in argv, so it is checked
+before it runs and refused if it falls outside the workspace.
+
+See [PLAN.md](PLAN.md) for the design and for the approaches already ruled out.
+
+## Requirements
+
+- Node 18+ (developed against 22).
+- The Logseq CLI installed. The real binary is located by config, defaulting to
+  the paths that `WindowsApps/logseq.cmd` uses.
+
+## Install
+
+```bash
+./install.sh
+```
+
+Seven stages, each confirmed before it acts: preflight, configure what is
+visible, back up the existing shim, install the entry points, put the directory
+ahead of WindowsApps on the Windows PATH, verify, and optionally add the bypass
+guard. It remembers your answers, so a re-run offers them back as defaults, and
+it prints the rollback command at the end.
+
+Run it from Git Bash — it needs `cygpath`, and it shells out to PowerShell for
+the one step that has to happen on the Windows side.
+
+**Install from where the package will permanently live.** The installer points
+the entry points at whatever directory it was run from; it never copies itself
+anywhere. So run it from a clone parked at a stable path, not from a scratch
+checkout and not from a directory you copied by hand — a copy has no way to
+tell you it has fallen behind, and the entry points will keep aiming at it.
+
+```bash
+git clone <this repo> ~/return-filter
+cd ~/return-filter/Return-Filter && ./install.sh
+```
+
+Upgrading is then `git -C ~/return-filter pull`, with nothing to re-point.
+
+<details>
+<summary>Or do it by hand</summary>
+
+Installation replaces the `logseq` on your PATH, so every call on the machine
+goes through the filter afterwards.
+
+**1. Put the package somewhere permanent** — anywhere outside a temporary
+checkout. `%USERPROFILE%\return-filter` works.
+
+**2. Back up the existing shim, if you have one.**
+
+```bash
+cp ~/bin/logseq ~/bin/logseq.bak
+```
+
+**3. Point `~/bin/logseq` at this package** (Git Bash entry point — bash has no
+PATHEXT, so this file must stay extensionless):
+
+```bash
+printf '#!/usr/bin/env bash\nexec node "%s/src/main.js" "$@"\n' \
+  "/c/Users/YOU/return-filter" > ~/bin/logseq
+chmod +x ~/bin/logseq
+```
+
+**4. Add `~/bin/logseq.cmd`** (PowerShell and cmd entry point):
+
+```bat
+@echo off
+node "C:\Users\YOU\return-filter\src\main.js" %*
+```
+
+**5. Put that directory ahead of WindowsApps on the Windows PATH.** Without
+this, PowerShell resolves `logseq` straight to the real CLI and skips the
+filter entirely — Git Bash gets `~/bin` for free from its own profile, Windows
+does not.
+
+```powershell
+[Environment]::SetEnvironmentVariable(
+  'Path',
+  'C:\Users\YOU\bin;' + [Environment]::GetEnvironmentVariable('Path', 'User'),
+  'User')
+```
+
+Open a new terminal, then confirm both shells agree:
+
+```
+bash:       which logseq          → /c/Users/YOU/bin/logseq
+powershell: (gcm logseq).Source   → C:\Users\YOU\bin\logseq.cmd
+```
+
+**6. Optionally add the bypass guard** to Claude Code settings. The shim only
+sees calls that resolve `logseq` by name; this refuses commands that reach the
+real binary directly.
+
+```json
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "node \"C:\\Users\\YOU\\return-filter\\hooks\\guard-logseq.js\"" }
+        ]
+      }
+    ]
+  }
+}
+```
+
+</details>
+
+## Configure
+
+`install.sh` writes this for you. To do it by hand, copy `config.example.json`
+to `~/.return-filter.json`, or point `RETURN_FILTER_CONFIG` at it. Every key is
+optional; defaults are in `src/config.js`.
+
+| key | meaning |
+|---|---|
+| `graph` | the graph this gate describes. Commands aimed elsewhere are refused. |
+| `includeTags` | tags whose nodes, and all their descendants, are visible |
+| `excludeTags` | tags whose nodes, and all their descendants, are not — deny wins |
+| `workspacePage` | page name (lowercased) whose subtree is writable, and readable |
+| `logseqExe` / `logseqCli` | the real CLI, called directly so the shim never re-enters itself |
+
+## Verify
+
+```
+logseq search block --content "<something outside the included set>"
+```
+
+Rows come back with their ids and `[redacted]` in place of content, and
+`Count:` reports what survived rather than what was found.
+
+```
+logseq upsert block --target-id <an id outside the workspace> --content "x"
+```
+
+Refused before it runs.
+
+`logseq --help`, `logseq skill show`, `logseq example`, `logseq graph list` and
+`logseq server list` all pass through untouched, so the CLI's own documentation
+stays authoritative.
+
+## Which install is live
+
+Both entry points carry a stamp naming the package they point at and the commit
+it sat on, so one `cat` answers both questions:
+
+```
+$ cat ~/bin/logseq
+#!/usr/bin/env bash
+# Return-Filter a1b2c3d - installed 2026-09-01 from C:/Users/YOU/return-filter/Return-Filter
+exec node "C:/Users/YOU/return-filter/Return-Filter/src/main.js" "$@"
+```
+
+The same values go to `.install-state`, so a re-run of `install.sh` reports in
+preflight when the package has moved since it was last installed. A `+dirty`
+suffix means uncommitted changes were live at install time; `unknown (not a git
+checkout)` means the package is a loose copy, and nothing can tell you its age.
+
+## Costs, named
+
+- **`--output edn` is refused** on filtered reads. There is no EDN parser here,
+  and passing it unfiltered would be a hole. Use the default human output, or
+  `--output json`.
+- **Human-mode `query` is allowed only for aggregates.** Human `query` prints
+  EDN; numbers describing the graph's shape pass, anything else is refused with
+  a pointer to `--output json`.
+- **Runs of redacted rows collapse.** Three or more consecutive flat redacted
+  rows become one `… N redacted …` line; shorter runs keep their ids. Tree
+  lines never collapse, since there the indentation carries meaning. Without
+  this a broad search is thousands of markers burying a handful of results — a
+  search for "Cass" goes from 1,362 lines to 10, holding all three real hits.
+- **Redacted table rows lose their trailing column padding.** The id column
+  stays aligned; the rest does not. Cosmetic.
+- **Warm cost is about a second**, spent on one query that checks whether the
+  cached set is stale. A cold rebuild is roughly three.
+
+## Limits
+
+- A shim is a guardrail, not a sandbox. Calling the real binary by absolute path
+  goes around it; the `PreToolUse` guard covers that within Claude Code only.
+- **A shell alias or function outranks PATH entirely**, so either one silently
+  defeats the shim while everything still looks correct. `which logseq` cannot
+  see them — it is an external program that only searches PATH — and neither can
+  a script, since aliases are not loaded in non-interactive bash. Check with
+  `type -a logseq` in an interactive shell; `install.sh` reads the startup files
+  directly. This is the failure mode to suspect first if reads come back
+  unfiltered, especially in one shell but not another.
+- Gating the CLI leaves the db-worker HTTP server and the Electron API on 12315
+  untouched. Three doors, one filtered.
+- The allowed set is derived state. New content is invisible until the cache
+  refreshes, which fails safe.
+
+## Uninstall
+
+Restore `~/bin/logseq.bak` over `~/bin/logseq`, delete `~/bin/logseq.cmd`,
+remove the PATH entry and the hook. Nothing else was touched.
+
+## Tests
+
+```
+node --test test/gate.test.js
+```
+
+Offline — no graph required.

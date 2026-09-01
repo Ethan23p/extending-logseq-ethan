@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# return-filter — Git Bash entry point.
+# Replaces the plain pass-through shim of the same name. Bash has no PATHEXT,
+# so this file is deliberately extensionless; PowerShell and cmd use logseq.cmd.
+#
+# node.exe cannot resolve an MSYS path like /c/Users/..., so the package path is
+# converted to mixed form (C:/Users/...) before being handed over.
+_rf_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+if command -v cygpath >/dev/null 2>&1; then
+  _rf_dir="$(cygpath -m "$_rf_dir")"
+fi
+exec node "$_rf_dir/src/main.js" "$@"

@@ -1,0 +1,10 @@
+{
+  "name": "return-filter",
+  "version": "0.1.0",
+  "description": "Scopes an agent's view of a Logseq graph by filtering the CLI's returns, and gates writes to a workspace subtree.",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "bin": { "logseq": "./bin/logseq" },
+  "scripts": { "test": "node --test test/gate.test.js" }
+}
