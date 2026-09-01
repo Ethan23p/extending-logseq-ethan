@@ -21,8 +21,24 @@ See [PLAN.md](PLAN.md) for the design and for the approaches already ruled out.
 
 ## Install
 
+```bash
+./install.sh
+```
+
+Seven stages, each confirmed before it acts: preflight, configure what is
+visible, back up the existing shim, install the entry points, put the directory
+ahead of WindowsApps on the Windows PATH, verify, and optionally add the bypass
+guard. It remembers your answers, so a re-run offers them back as defaults, and
+it prints the rollback command at the end.
+
+Run it from Git Bash — it needs `cygpath`, and it shells out to PowerShell for
+the one step that has to happen on the Windows side.
+
+<details>
+<summary>Or do it by hand</summary>
+
 Installation replaces the `logseq` on your PATH, so every call on the machine
-goes through the filter afterwards. Run these yourself.
+goes through the filter afterwards.
 
 **1. Put the package somewhere permanent** — anywhere outside a temporary
 checkout. `%USERPROFILE%\return-filter` works.
@@ -87,11 +103,13 @@ real binary directly.
 }
 ```
 
+</details>
+
 ## Configure
 
-Copy `config.example.json` to `~/.return-filter.json`, or point
-`RETURN_FILTER_CONFIG` at it. Every key is optional; defaults are in
-`src/config.js`.
+`install.sh` writes this for you. To do it by hand, copy `config.example.json`
+to `~/.return-filter.json`, or point `RETURN_FILTER_CONFIG` at it. Every key is
+optional; defaults are in `src/config.js`.
 
 | key | meaning |
 |---|---|
