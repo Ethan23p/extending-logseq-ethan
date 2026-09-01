@@ -1,1 +1,4 @@
 node_modules/
+
+# VS Code markdown-preview exports sit next to their source .md
+*.html
