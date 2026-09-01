@@ -8,8 +8,18 @@ const ID_LINE = /^(\s*)(\d+)(\s)([\s\S]*)$/;
 const GLYPHS = /^([│├└─>\s]*)/; // │ ├ └ ─ > and spaces
 const BLANK = /^\s*$/;
 const TABLE_HEADER = /^id\s+\S/;
-const COUNT = /^Count:\s*\d+\s*$/;
-const REF_FOOTER = /^Referenced Entities\s*\(\d+\)\s*$/;
+// Counts are thousands-separated once they pass 999, so digits alone is not
+// enough — a `Count: 1,044` that fails to match falls through to unrecognised
+// and gets redacted, which reads as a bug rather than a gate.
+const COUNT = /^Count:\s*[\d,]+\s*$/;
+const REF_FOOTER = /^Referenced Entities\s*\(\s*[\d,]+\s*\)\s*$/;
+
+// Runs of this many redacted rows or more collapse to a single line. Shorter
+// runs keep their ids, which stay useful; a long run is just noise that buries
+// what survived.
+const COLLAPSE_AT = 3;
+
+const fmt = (n) => n.toLocaleString('en-US');
 
 function marker(id, scope) {
   const title = scope.pageTitles[id];
@@ -25,7 +35,11 @@ function classify(lines, scope) {
 
   for (const line of lines) {
     if (BLANK.test(line)) {
-      out.push({ type: 'pass', line });
+      // A blank inside a multi-line block is part of that block — a paragraph
+      // break — so it inherits the block's disposition rather than always
+      // passing. Treating it as structural also fragments runs of redacted
+      // rows that should read as one.
+      out.push({ type: 'cont', allowed: seenAny ? lastAllowed : true, line });
       continue;
     }
     if (TABLE_HEADER.test(line)) {
@@ -47,7 +61,15 @@ function classify(lines, scope) {
       const allowed = scope.allowed.has(id);
       lastAllowed = allowed;
       seenAny = true;
-      out.push({ type: 'id', id, allowed, indent: m[1], sep: m[3], rest: m[4] });
+      // `lead` is whatever sits between the id and the content: column padding
+      // in a table, tree glyphs in a `show`. Preserving it is what keeps a
+      // redacted line aligned with the ones around it.
+      const lead = GLYPHS.exec(m[4])[1];
+      out.push({
+        type: 'id', id, allowed,
+        indent: m[1], sep: m[3], rest: m[4],
+        lead, hasGlyph: /[│├└─>]/.test(lead),
+      });
       continue;
     }
 
@@ -63,39 +85,60 @@ function render(classified, scope) {
   const total = classified.filter((c) => c.type === 'id' && c.allowed).length;
   const lines = [];
 
+  // Consecutive redacted rows with no tree glyphs are a flat list, so a run of
+  // them collapses to one line. Tree lines keep their individual markers, since
+  // there the indentation is the information.
+  let run = [];
+  const flush = () => {
+    if (!run.length) return;
+    if (run.length >= COLLAPSE_AT) {
+      lines.push(`${run[0].indent}… ${fmt(run.length)} redacted …`);
+    } else {
+      for (const c of run) {
+        lines.push(`${c.indent}${c.id}${c.sep}${c.lead}${marker(c.id, scope)}`);
+      }
+    }
+    run = [];
+  };
+
   classified.forEach((c, i) => {
+    // A dropped continuation emits nothing, so it must not break a run in two.
+    const emits = !(c.type === 'cont' && !c.allowed);
+    const collapsible = c.type === 'id' && !c.allowed && !c.hasGlyph;
+    if (emits && !collapsible) flush();
+
     switch (c.type) {
       case 'pass':
         lines.push(c.line);
         break;
       case 'count':
-        lines.push(`Count: ${total}`);
+        lines.push(`Count: ${fmt(total)}`);
         break;
       case 'refcount': {
         const after = classified
           .slice(i + 1)
           .filter((x) => x.type === 'id' && x.allowed).length;
-        lines.push(`Referenced Entities (${after})`);
+        lines.push(`Referenced Entities (${fmt(after)})`);
         break;
       }
       case 'id':
         if (c.allowed) {
           lines.push(`${c.indent}${c.id}${c.sep}${c.rest}`);
+        } else if (c.hasGlyph) {
+          lines.push(`${c.indent}${c.id}${c.sep}${c.lead}${marker(c.id, scope)}`);
         } else {
-          const glyph = GLYPHS.exec(c.rest)[1];
-          lines.push(`${c.indent}${c.id}${c.sep}${glyph}${marker(c.id, scope)}`);
+          run.push(c);
         }
         break;
       case 'cont':
-        if (c.allowed) {
-          lines.push(c.line);
-        } else {
-          const glyph = GLYPHS.exec(c.line)[1];
-          lines.push(`${glyph}[redacted]`);
-        }
+        // A continuation of an allowed block is part of its content. A
+        // continuation of a redacted one is dropped outright: one marker per
+        // node, not one per rendered line.
+        if (c.allowed) lines.push(c.line);
         break;
     }
   });
+  flush();
 
   return lines.join('\n');
 }

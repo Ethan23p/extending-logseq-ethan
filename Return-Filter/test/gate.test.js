@@ -57,6 +57,43 @@ test('structural lines pass and Count is recomputed post-filter', () => {
   assert.match(out, /Count: 1$/m);
 });
 
+test('a thousands-separated Count is recognised, not redacted', () => {
+  const out = redact.human(['101  keep', 'Count: 1,044'].join('\n'), scope);
+  assert.match(out, /^Count: 1$/m);
+  assert.doesNotMatch(out, /Count.*redacted/);
+});
+
+test('a recomputed Count is itself thousands-separated', () => {
+  const rows = Array.from({ length: 1500 }, () => '101  keep');
+  const out = redact.human([...rows, 'Count: 9,999'].join('\n'), scope);
+  assert.match(out, /^Count: 1,500$/m);
+});
+
+test('continuations of a redacted line are dropped, not re-marked', () => {
+  const out = redact.human('999 ├── first\n      second\n      third', scope);
+  assert.strictEqual((out.match(/redacted/g) || []).length, 1);
+});
+
+test('a run of flat redacted rows collapses to one line', () => {
+  const input = ['901  a', '902  b', '903  c', '904  d'].join('\n');
+  const out = redact.human(input, scope);
+  assert.match(out, /… 4 redacted …/);
+  assert.doesNotMatch(out, /901/);
+});
+
+test('a short run keeps its ids', () => {
+  const out = redact.human(['901  a', '902  b'].join('\n'), scope);
+  assert.match(out, /901/);
+  assert.doesNotMatch(out, /…/);
+});
+
+test('tree lines never collapse — indentation is the information', () => {
+  const input = ['999 ├── a', '998 ├── b', '997 └── c'].join('\n');
+  const out = redact.human(input, scope);
+  assert.doesNotMatch(out, /…/);
+  assert.strictEqual((out.match(/redacted/g) || []).length, 3);
+});
+
 test('json filtering redacts by db/id at any depth', () => {
   const input = JSON.stringify({
     status: 'ok',

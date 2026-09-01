@@ -146,6 +146,11 @@ stays authoritative.
 - **Human-mode `query` is allowed only for aggregates.** Human `query` prints
   EDN; numbers describing the graph's shape pass, anything else is refused with
   a pointer to `--output json`.
+- **Runs of redacted rows collapse.** Three or more consecutive flat redacted
+  rows become one `… N redacted …` line; shorter runs keep their ids. Tree
+  lines never collapse, since there the indentation carries meaning. Without
+  this a broad search is thousands of markers burying a handful of results — a
+  search for "Cass" goes from 1,362 lines to 10, holding all three real hits.
 - **Redacted table rows lose their trailing column padding.** The id column
   stays aligned; the rest does not. Cosmetic.
 - **Warm cost is about a second**, spent on one query that checks whether the
