@@ -117,10 +117,17 @@ Each entry should be grounded with a validity check. Take these as suggestions u
     instead, comparing for **inequality** since a deletion can lower the max.
     *Verify:* `git cat-file -t <revision>` in the logseq-source repo.
 
-12. **`/c/Users/Ethan/bin/logseq` is itself a shim**, a two-line bash script
-   calling `.../WindowsApps/logseq.cmd`. Anything that gates the CLI by path
-   must cover both.
-   *Verify:* `cat /c/Users/Ethan/bin/logseq`.
+12. **`logseq` on this machine resolves through Return-Filter, and PATH is not
+   the only channel that decides that.** `~/bin/logseq` (Git Bash) and
+   `~/bin/logseq.cmd` (PowerShell/cmd) both forward into it; the real CLI
+   underneath is `Logseq.exe` running `logseq-cli.js`. Return-Filter withholds
+   excluded and not-included nodes from what comes back, and establishes a
+   boundary around where Claude may write. A shell **alias or function
+   outranks PATH entirely** — one sat in `.bashrc` for months and silently
+   defeated the filter in Git Bash while PowerShell worked fine.
+   *Verify:* `type -a logseq` in an interactive shell — **not** `which`, which
+   is an external program and cannot see aliases. If reads come back whole in
+   one shell but withheld in another, suspect this first.
 
 13. **`thread-api/pull` results are expanded server-side past your selector.**
    `with-parent` (`deps/db/.../common/initial_data.cljs:61-77`) unconditionally
