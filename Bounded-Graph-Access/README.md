@@ -207,7 +207,15 @@ checkout)` means the package is a loose copy, and nothing can tell you its age.
   directly. This is the failure mode to suspect first if reads come back
   unfiltered, especially in one shell but not another.
 - Bounding the CLI leaves the db-worker HTTP server and the Electron API on
-  12315 untouched. Three doors, one bounded.
+  12315 untouched. Three doors, one bounded — though the `PreToolUse` guard
+  denies commands aimed at either of the other two, so within Claude Code all
+  three are covered.
+- **The guard reads command text, so it strips heredoc bodies before matching.**
+  Otherwise writing a document *about* the guard through a shell heredoc trips
+  it. A heredoc fed to an interpreter is executed rather than written, so those
+  bodies are still scanned, as is any shape the stripper does not model. A
+  bypass named inside an ordinary quoted string still matches — extending this
+  to quoted strings means parsing shell quoting, which is not worth it.
 - The allowed set is derived state. New content is invisible until the cache
   refreshes, which fails safe.
 
@@ -229,7 +237,7 @@ The exact command is also stamped into both installed entry points — `cat
 ## Tests
 
 ```
-node --test test/boundary.test.js
+node --test test/boundary.test.js test/guard.test.js
 ```
 
 Offline — no graph required.

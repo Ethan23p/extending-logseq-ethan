@@ -4,9 +4,9 @@ Written 2026-09-06, after a week of living with the installed boundary. Read
 [PLAN.md](PLAN.md) first; this document says what changes and why, and PLAN.md
 is what gets amended once the work lands.
 
-Nothing here is exploratory. Every decision below is settled with Ethan. The
-open questions at the end are the only things still to ask about, and none of
-them block starting.
+Nothing here is exploratory, and as of 2026-09-06 nothing here is undecided.
+Every decision below is settled with Ethan; the one item at the end is deferred
+by choice rather than pending. Start at work item 1.
 
 ---
 
@@ -38,8 +38,9 @@ A node is an **anchor** if it:
 In scope: every anchor, every **descendant** of an anchor, every **ancestor**
 of an anchor.
 
-Excluded: every node carrying an exclude tag, and its descendants. Subtracted
-last — exclude wins.
+Excluded: every node carrying an exclude tag, and its descendants; plus every
+node that **refs** an excluded node whose title is its content (see *Refs to
+excluded nodes* below). Subtracted last — exclude wins.
 
 **Rule (3) is deliberately not recursive.** It reads "refs a node admitted by
 (1) or (2)", not "refs an anchor". A node admitted by reference does not itself
@@ -80,13 +81,45 @@ anchor, so its other descendants do not follow.
   for `:block/parent`. Recursive Datalog rules are ~10x slower for the same
   answer (CLAUDE.md hard-won fact 10).
 
-### Change to existing behaviour, flagged
+### Refs to excluded nodes — closed at the closure, not the rendering
+
+This was PLAN.md Open Decision 2, and rule (3) makes it likelier to matter. The
+leak: an in-scope node whose content refs an **excluded node whose title is its
+content** renders that node's text inline, inside a line that carries an allowed
+id and therefore passes the filter verbatim. A ref to an excluded node that has
+a name — `:block/name` is set — is fine by existing decision: names are not
+content, and naming the holes helps the agent behave well around them.
+
+There were two places to close it, and the project's own reasoning picks one.
+
+Closing it at the **rendering** means parsing node content and substituting
+ref text. That adds a second fact about how Logseq renders, on top of "ids lead
+rendered lines" — and PLAN.md's whole durability argument is that the coupling
+surface is exactly one fact. Content parsing is also the direction PLAN.md
+records as having turned the previous attempt into 6,600 lines.
+
+Closing it at the **closure** means: a node that refs an excluded node whose
+title is its content is itself excluded. That is a set operation over the same
+ref edge list rule (3) already loads, it knows nothing about rendering, and it
+is symmetric with rule (3) — refs admit, refs also withhold, exclude last. It
+fails by **over-withholding**, which PLAN.md names as the preferred failure
+direction: visible and annoying, never a silent leak.
+
+Taking the closure. One hop, non-recursive, matching rule (3): a node that refs
+a node withheld *by this rule* is not itself withheld.
+
+The cost, named: a node mentioning both an included project and an excluded
+node goes dark, taking the project mention with it. That is deny-wins working
+as specified, and it renders as `[excluded]` rather than vanishing — the agent
+sees a hole and can ask about it.
+
+### Change to existing behaviour — confirmed, and desired
 
 Applying the ancestor rule uniformly to *all* anchors means a tag-carrying node
 nested inside a tree now pulls its ancestors into scope, which it does not
 today. This follows from the provenance argument applied evenly, and one rule is
-simpler than two. Confirm before shipping — it widens the current set rather
-than only adding to it.
+simpler than two. It widens the current set rather than only adding to it, and
+that widening is wanted. Settled 2026-09-06.
 
 ---
 
@@ -96,13 +129,16 @@ Touches `src/scope.js` and the cache signature.
 
 - Add a flat `:block/refs` edge dump alongside the existing `:block/parent` one.
 - Admit rule (3) in a single pass over tag-and-workspace anchors.
-- Add ancestor closure. Ancestors do not expand.
-- Subtract the exclude closure last, unchanged.
+- Add ancestor closure, uniformly for all anchors. Ancestors do not expand.
+- Extend the exclude closure with nodes that ref an excluded node whose title is
+  its content, then subtract it last as before.
 - Cache signature must cover the new shape so an upgrade invalidates.
 
 Tests to pin: a ref-admitted node under an exclude tag stays excluded; a node
 that refs a ref-admitted node is *not* admitted; an ancestor's other descendants
-are not admitted.
+are not admitted; a node refing an excluded *named* node stays in scope, while
+one refing an excluded node whose title is its content does not; and that second
+rule does not cascade to *its* referrers.
 
 Payoff beyond the journal case: `logseq show --page <project>` renders a Linked
 References section that the boundary currently blanks almost entirely. With rule
@@ -216,9 +252,11 @@ Instead: logseq upsert block --target-page "Claude's Workspace" --content "..."
 - **`--target-uuid` is missing from `TARGET_FLAGS`** (`src/writes.js`).
   `upsert block --target-uuid <uuid>` is a legitimate, fully bounded write that
   gets declined for "names no target". Add it.
-- **PLAN.md Open Decision 1 gives advice that cannot be followed.** It says to
+- **PLAN.md Open Decision 1 gave advice that cannot be followed.** It said to
   create pages under a workspace node "via `--target-id`, which pages permit".
-  Pages do not permit it. Fix the text before it becomes an error message.
+  Pages do not permit it. **Corrected 2026-09-06** — the entry now carries the
+  correction and its verification, so the wrong flag cannot leak into an error
+  message.
 
 ### Upstream errors are never masked
 
@@ -256,22 +294,40 @@ upstream never ran.
 - No `bounds` subcommand. Self-explaining errors cover this, and a command only
   helps an agent that already knows to ask.
 
+## Done out of band, 2026-09-06
+
+Both were cheap, both are in `hooks/guard-logseq.js`, and both now have tests —
+`test/guard.test.js`, which is the first coverage the hook has ever had.
+
+- **The Electron API on 12315 is denied.** PLAN.md still puts that server out of
+  scope, and that is unchanged: the door exists outside Claude Code and this
+  does not close it. What it closes is the Claude-Code-shaped path to it, which
+  is the same thing the other four patterns do. Anchored to a loopback host —
+  `127.0.0.1`, `localhost`, `[::1]` — so prose naming the bare port does not
+  match, since this package's own documentation discusses it.
+- **The guard no longer false-positives on prose.** It matched its bypass
+  patterns anywhere in a command string, so writing a document *about* the guard
+  through a shell heredoc was denied. Heredoc bodies are now stripped before
+  matching, because a body is data rather than a command.
+
+  The exception is a heredoc fed to an interpreter — `bash <<'EOF'` executes its
+  body — so those are kept and scanned. So is any shape the stripper does not
+  model, such as two heredocs opened on one line: a missed strip is a false
+  positive, an over-eager one is a hole, and only one of those is acceptable.
+
+  The limit worth knowing: only heredocs are stripped. A bypass named inside an
+  ordinary quoted string still matches. Extending this to quoted strings means
+  parsing shell quoting, which is where it would stop being cheap.
+
+---
+
 ## Still open
 
-1. **The uniform ancestor rule** (above) widens the current set. Confirm.
-2. **Refs to excluded nodes** — PLAN.md Open Decision 2, still genuinely open,
-   and rule (3) makes it likelier to matter. An in-scope node whose content refs
-   an *excluded node* renders that node's text inline. Page-title refs are fine
-   by existing decision; content refs are the leak. As journal nodes enter
-   scope, the population of in-scope nodes carrying arbitrary refs grows.
-   Measure before deciding.
-3. **The Electron API on 12315.** PLAN.md puts it out of scope and that still
-   seems right. Noting only that `hooks/guard-logseq.js` already denies the
-   db-worker base-URL environment variable, and denying `12315` is one more
-   entry in the same array if it is ever wanted.
-4. **The guard hook false-positives on prose.** Writing this document through a
-   Bash heredoc was denied, because the hook matches its bypass patterns
-   anywhere in a command string — including inside a file *about* the hook. It
-   fails closed and is only an annoyance, but any session that edits these docs
-   via shell will hit it. Narrowing the patterns, or exempting redirected
-   writes, is a candidate for work item 3.
+Nothing blocking. One item, deliberately deferred:
+
+- **Transitivity of rule (3).** One hop is what ships. The journal is
+  tree-shaped enough that pointing into an included branch from an excluded one
+  is not a thing that happens much, so the extra hops would mostly add surface
+  without adding reach. Worth revisiting once there is a week of living with
+  rule (3) to reason from — the same way this document came out of a week of
+  living with the first version.
