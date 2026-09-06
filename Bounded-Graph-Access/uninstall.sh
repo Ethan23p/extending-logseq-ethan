@@ -95,19 +95,29 @@ else
 fi
 
 # ── config and cache ────────────────────────────────────────────────────────
-CONFIG_PATH="${BOUNDED_GRAPH_ACCESS_CONFIG:-$HOME/.bounded-graph-access.json}"
-CACHE_PATH="$HOME/.bounded-graph-access-cache.json"
-FOUND=0
-for f in "$CONFIG_PATH" "$CACHE_PATH"; do
-  [[ -f "$f" ]] && FOUND=1
+PKG_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Both current locations, plus both pre-move ones — an install that predates
+# the move leaves files in the home directory that nothing will read again.
+CANDIDATES=(
+  "$PKG_DIR/config.json"
+  "$PKG_DIR/cache.json"
+  "$HOME/.bounded-graph-access.json"
+  "$HOME/.bounded-graph-access-cache.json"
+)
+[[ -n "${BOUNDED_GRAPH_ACCESS_CONFIG:-}" ]] && CANDIDATES+=("$BOUNDED_GRAPH_ACCESS_CONFIG")
+
+PRESENT=()
+for f in "${CANDIDATES[@]}"; do
+  [[ -f "$f" ]] && PRESENT+=("$f")
 done
-if (( FOUND )); then
+
+if (( ${#PRESENT[@]} )); then
   say "Config and cache files were left on disk (they hold no secrets — graph"
   say "name, tag names, a page name, and cached ids)."
-  [[ -f "$CONFIG_PATH" ]] && note "  $CONFIG_PATH"
-  [[ -f "$CACHE_PATH" ]] && note "  $CACHE_PATH"
+  for f in "${PRESENT[@]}"; do note "  $f"; done
   if confirm "Delete them too?"; then
-    rm -f "$CONFIG_PATH" "$CACHE_PATH"
+    rm -f "${PRESENT[@]}"
     ok "deleted"
   else
     say "Left in place."

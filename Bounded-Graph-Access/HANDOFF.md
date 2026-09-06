@@ -1,5 +1,10 @@
 # Handoff — second work session
 
+**Status: all three work items landed 2026-09-06.** PLAN.md has been amended
+and is now the current description; this document is kept for the reasoning
+behind the decisions, which PLAN.md states rather than argues. The one
+deliberately deferred item — transitivity of rule (3) — is still deferred.
+
 Written 2026-09-06, after a week of living with the installed boundary. Read
 [PLAN.md](PLAN.md) first; this document says what changes and why, and PLAN.md
 is what gets amended once the work lands.

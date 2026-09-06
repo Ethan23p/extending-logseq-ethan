@@ -85,7 +85,10 @@ function main() {
   // outside what this boundary can reason about.
   const graph = flagValue(argv, ['-g', '--graph'], null);
   if (graph !== null && graph !== cfg.graph) {
-    die(`this boundary is configured for graph "${cfg.graph}"; declining a command aimed at "${graph}".`);
+    die(
+      `out of bounds: this boundary describes one graph, "${cfg.graph}", and this command is ` +
+      `aimed at "${graph}". Nothing outside that graph can be checked, so nothing was run.`
+    );
   }
   // The CLI has no ambient default graph. Filling in the configured one when
   // it is absent removes a papercut and guarantees the command is aimed at the
@@ -95,8 +98,10 @@ function main() {
   const scope = scopeMod.load(cfg);
 
   if (r.kind === 'write') {
+    // Declined before forwarding, so upstream never runs and there is no
+    // upstream error for this boundary to have swallowed.
     const verdict = writes.check(cfg, scope, r.command, argv);
-    if (!verdict.allow) die(`declined — ${verdict.reason}`);
+    if (!verdict.allow) die(verdict.reason);
     emit(upstream.run(cfg, argv, { stdio: 'inherit' }));
   }
 
@@ -111,18 +116,20 @@ function main() {
 
   if (mode === 'edn') {
     die(
-      `--output edn is not filterable by this boundary (no EDN parser). ` +
-      `Use the default human output, or --output json.`
+      `unfilterable: EDN output cannot be checked, because this boundary has no EDN parser ` +
+      `and so cannot tell content apart from structure in it. The same result is available ` +
+      `in a shape that can be checked: re-run with --output json, or with no --output at all.`
     );
   }
 
   if (mode === 'json') {
     const out = reads.json(res.stdout, scope);
-    if (!out.ok) die(`declined — ${out.reason}`);
+    if (!out.ok) die(`unfilterable: ${out.reason}.`);
     if (r.command === 'query' && out.stats.sawString && !out.stats.sawId) {
       die(
-        `declined — this query returned content with no identity attached, so it cannot be ` +
-        `checked. Ask for it id-shaped, e.g. (pull ?b [:db/id :block/title]).`
+        `unfilterable: this query returned text with no id attached to it. Every line is ` +
+        `checked by the id it carries, so a result with no ids cannot be checked at all. ` +
+        `Ask for the id alongside the content, e.g. (pull ?b [:db/id :block/title]).`
       );
     }
     process.stdout.write(out.text + '\n');
@@ -135,8 +142,11 @@ function main() {
     // derived from the graph describe its shape, not its contents, so they pass.
     if (reads.isAggregate(res.stdout)) emit(res);
     die(
-      `declined — human-mode query output is EDN, which this boundary does not parse. ` +
-      `Re-run with --output json for an id-shaped result, or ask for an aggregate.`
+      `unfilterable: \`query\` prints EDN when no --output is given, and this boundary has no ` +
+      `EDN parser, so it cannot tell which part of the result is content. Re-run with ` +
+      `--output json and ask for ids, e.g. (pull ?b [:db/id :block/title]). A query returning ` +
+      `only numbers — a count, a max — passes as it is, since a number describes the graph's ` +
+      `shape rather than its contents.`
     );
   }
 

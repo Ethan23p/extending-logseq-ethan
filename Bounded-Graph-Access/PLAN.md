@@ -13,15 +13,42 @@ one position and one piece of shared state, and they do not interact.
 
 ## Reads
 
-**State.** Two sets, from the same closure: `allowed` — `(#creative ∪
-workspace) − #private`, inherited down `:block/parent`, computed once and
-cached — and `excluded`, the closure of `#private` alone, kept rather than
-discarded. Anything outside `allowed` is withheld; `excluded` says which of
-two reasons applies. The workspace is included in `allowed` so the agent can
-see what it has just written. Measured at ~1.9s fetch plus <1ms closure.
+**State.** Two sets, from the same closure, computed once and cached.
+
+A node is an **anchor** if it (1) carries an include tag, (2) is the workspace
+node, or (3) **refs** a node admitted by (1) or (2). `allowed` is every anchor,
+every **descendant** of an anchor and every **ancestor** of an anchor, minus
+the exclude closure. `excluded` is that exclude closure alone, kept rather than
+discarded: anything outside `allowed` is withheld, and `excluded` says which of
+two reasons applies. The workspace is in `allowed` so the agent can see what it
+has just written.
+
+**Rule (3) is one hop, deliberately.** It reads "refs a node admitted by (1) or
+(2)", not "refs an anchor" — a node admitted by reference does not itself admit
+its referrers. It exists because the closure descended `:block/parent` only, so
+a journal entry *about* an included project — the place these observations
+actually get written — sat outside the boundary entirely. Transitivity is
+revisitable, not shipped.
+
+**Ancestors are provenance.** `Today > Games > GTA5` is worth more than the
+leaf alone. An ancestor is admitted *as* an ancestor: it is not an anchor, so
+its other descendants do not follow.
+
+**`:block/refs` is Logseq's own attribute**, stored on the referring node and
+pointing at the target — the direction in which the pointer was deliberately
+made. What the UI calls Linked References is the reverse index over it. It is
+populated by tags and node-typed property values as well as inline `[[…]]`, and
+all of those count: the relationship that matters is a deliberate pointer, and
+the user of this feature is not adversarial.
+
+The ref edges are dumped flat and closed over in JS, as the parent edges
+already are — recursive Datalog rules are ~10x slower for the same answer.
+Measured at 8,442 ref edges on the live graph, ~2.6s for the query.
 
 Invalidated against `[:find (max ?t) :where [?b :block/updated-at ?t]]`,
-compared for **inequality** — a deletion lowers the max.
+compared for **inequality** — a deletion lowers the max. The cache signature
+also carries a schema version, so a change to the closure's *rules* invalidates
+sets computed under the old ones rather than trusting them.
 
 **Three dispositions, decided by what the return carries — not by which
 command ran.**
@@ -73,8 +100,26 @@ category change splits the run rather than blending it, since "12 withheld"
 of unstated composition would erase the same distinction the per-row markers
 exist to preserve.
 
+**Refs to excluded content are closed at the closure, not the rendering.** A
+node refing an excluded node whose title *is* its content is itself excluded,
+along with its descendants — that content would otherwise render inline on a
+line carrying an allowed id, passing the filter verbatim. Refing an excluded
+node that has a **name** is fine, by the same reasoning that lets a withheld
+page be named. Like rule (3) this is one hop: a node refing a node withheld by
+*this* rule is not itself withheld. It fails by over-withholding, which is the
+preferred direction.
+
 **Coupling surface: one fact.** Ids lead rendered lines. That is everything
-the read side of this boundary knows about Logseq.
+the read side of this boundary knows about Logseq — and it is why the rule
+above lives in the closure. Closing that leak at the rendering would mean
+parsing node content and substituting ref text, a second coupling fact against
+this design's one, and content parsing is the direction that turned the
+previous attempt into 6,600 lines.
+
+**Upstream errors are never masked.** Reads bail on a non-zero exit code before
+any filtering, and writes are declined before forwarding. There is no path on
+which this boundary swallows or replaces a Logseq error, and a declined write
+produces no upstream error because upstream never ran.
 
 ## Writes
 
@@ -87,8 +132,22 @@ write does not happen.
 This costs no rendering dependency at all. argv arrives already tokenised.
 
 **The rule.** Every id the command names — `--id`, `--uuid`, `--target-id`,
-`--target-page` — must resolve inside the workspace subtree. New nodes need no
-check: they inherit their position from a target that was already checked.
+`--target-uuid`, `--target-page`, `--page` — must resolve inside the workspace
+subtree. New nodes need no check: they inherit their position from a target
+that was already checked.
+
+Reading is wider than writing, and deliberately so: reference-admitted anchors
+and ancestors widen what may be **read** and never what may be **written**. The
+write boundary is the workspace subtree and nothing else.
+
+**`upsert page` is the exception, and it needs its own rule.** It has no target
+flags at all — only `--id` and `--page` — so on that one command `--page` names
+the page being *written*, not a place to write into. An unresolvable `--page`
+with no `--id` is therefore a request to create a page, and a page created that
+way has no parent: it is outside every subtree by construction. That case is
+now declined as a creation attempt. It used to fall out of the generic
+resolution branch, reaching the right answer for the wrong reason — which is
+exactly why the message could not explain itself.
 
 **Three classes, decided by what the command touches.**
 
@@ -107,6 +166,49 @@ check against. Graph-level commands are out of scope by construction, and
 path — carries `:transact` and `:batch-import-edn` raw escape hatches. None of
 them are reachable through argv. Checking at the operation layer means
 modelling that whole vocabulary; checking at argv means it does not exist.
+
+## Errors that teach
+
+The only reader of these messages is an agent with no Logseq fluency and no
+knowledge of this package's internals, and a wall it cannot see the shape of is
+a wall it will walk into again. So every message names the rule, says where
+this command sits relative to it, and gives a command that works. No
+editorialising: "declining rather than guessing" tells the reader nothing they
+can act on.
+
+Four prefixes, because the prefix is the first thing that says which kind of
+wall this is.
+
+| prefix | when |
+|---|---|
+| `out of bounds:` | resolved fine, sits outside the boundary |
+| `unsupported:` | vocabulary and graph-level commands; no boundary can bound these |
+| `unknown target:` | the name or uuid does not exist |
+| `unfilterable:` | the return came back in a shape that cannot be checked (EDN, identity-free query) |
+
+Every declined write also states that nothing was written, and quotes the
+writable boundary back with a working command to reach it.
+
+## Configuration
+
+Config and cache both live in the package's own directory — the one location
+that is always known, since `install.sh` already stamps it into both entry
+points — and both are gitignored, so a `git pull` upgrade cannot touch either.
+Precedence: `BOUNDED_GRAPH_ACCESS_CONFIG`, then `<packageDir>/config.json`,
+then the legacy `~/.bounded-graph-access.json`, which is copied forward on
+sight with a note on stderr. No watcher is needed: the shim is a fresh process
+per invocation, so the file is re-read on every call.
+
+**Profiles** name a posture. `"include": "all"` means everything except the
+exclude closure — the unfettered-aside-from-excluding posture, which
+`includeTags: []` does *not* express (that yields workspace-only, the
+opposite). It is also the cheaper path: no include closure to compute, just the
+exclude closure and a not-in test, so `allowed` stays a predicate rather than
+every id in the graph.
+
+**The shim never writes its own config.** Claude's shell calls go through the
+shim, so a config-writing subcommand would be a lever the agent could pull on
+itself. Reading a profile is fine; changing one is a hand-edit.
 
 ## Position
 
@@ -155,8 +257,10 @@ nothing else already occupies it.
 
 ## Decided
 
-Both of this section's open decisions were closed on 2026-09-06, after a week of
-use. [HANDOFF.md](HANDOFF.md) carries the reasoning and the work they imply.
+Both of this section's open decisions were closed on 2026-09-06, after a week
+of use, and both are now **implemented** — along with reference-admitted
+anchors, ancestors, the config move and profiles. [HANDOFF.md](HANDOFF.md)
+carries the reasoning; the sections above carry what shipped.
 
 1. **New free-standing pages — declined, by rule.** `upsert page` can create a
    page with no parent, which is outside every subtree by construction, so the
