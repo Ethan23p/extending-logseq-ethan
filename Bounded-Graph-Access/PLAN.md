@@ -147,19 +147,37 @@ nothing else already occupies it.
 
 - **The other two doors.** The db-worker HTTP server and the Electron API on
   12315 go around this entirely. Against drift rather than adversaries,
-  bounding the channel the agent actually uses is the job.
+  bounding the channel the agent actually uses is the job. The `PreToolUse`
+  guard denies both by name, which closes the Claude-Code-shaped path to them
+  without making the doors themselves in scope — they stay open to anything
+  running outside the harness.
 - **Calling the real binary by absolute path** outside Claude Code.
 
-## Open decisions
+## Decided
 
-1. **New free-standing pages.** `upsert page` can create a page with no parent,
-   which is outside every subtree by construction — so the membership rule has
-   nothing to test. Default: decline it, and have the agent create pages under
-   a workspace node via `--target-id`, which pages permit. Revisit if it bites.
-2. **Refs to excluded blocks.** With page titles permitted, the inline
-   `[[title]]` substitution pass drops out — page refs are fine. A permitted
-   block referencing an excluded *block* would still render that block's text
-   inline. Narrow; may be acceptable. Measure before deciding.
+Both of this section's open decisions were closed on 2026-09-06, after a week of
+use. [HANDOFF.md](HANDOFF.md) carries the reasoning and the work they imply.
+
+1. **New free-standing pages — declined, by rule.** `upsert page` can create a
+   page with no parent, which is outside every subtree by construction, so the
+   membership rule has nothing to test. Declining is right; the work is to
+   decline it *explicitly*, with a message that says so.
+
+   Correcting this entry: it used to advise creating pages under a workspace
+   node "via `--target-id`, which pages permit". Pages do not permit it —
+   `upsert page` takes `--id` and `--page` and has **no target flags at all**
+   (verified 2026-09-06 against `logseq upsert page --help`). Treating `--page`
+   as a target is why a creation attempt surfaced as a resolution failure.
+   *Verify:* `logseq upsert page --help` and read the command options.
+
+2. **Refs to excluded nodes — closed at the closure, not the rendering.** A
+   ref to an excluded node that has a name is fine: names are not content. A ref
+   to an excluded node whose title *is* its content would render that content
+   inline, inside a line carrying an allowed id, which passes the filter
+   verbatim. Rather than parse content — a second coupling fact, against this
+   design's one — a node that refs such a node is itself excluded. A set
+   operation over the ref edge list, symmetric with reference-admission,
+   failing by over-withholding.
 
 ## Closed doors
 
