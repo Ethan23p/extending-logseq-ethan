@@ -11,6 +11,11 @@ is workspace-wide: it applies to any work against the graph, not to one project.
   sees of the graph by filtering the CLI's returns, leaving input unfettered.
   Read [Bounded-Graph-Access/PLAN.md](Bounded-Graph-Access/PLAN.md) first; its
   *Closed doors* section lists approaches already ruled out with reasons.
+  This directory is the **source**, not the running copy: the machine runs a
+  sparse clone parked elsewhere, so editing here changes nothing until that
+  clone pulls. See fact 16 for where it lives and how to tell if it is stale.
+  The one-command bootstrap that creates such a clone on a new machine lives in
+  the plugin marketplace repo at `ethans-plugins_Claude-Code/bounded-graph-access/`.
 
 New Logseq work gets its own subdirectory. Do not add project files at the root.
 
@@ -36,9 +41,9 @@ cite it by file and line; those citations are checkable locally.
 
 ## Hard-won facts
 
-Each entry is grounded with a validity check. Entries marked **[verified
-2026-08-30]** were re-run against the live graph or the source checkout on that
-date. Treat anything unmarked as a claim awaiting re-proof.
+Each entry is grounded with a validity check. A `[verified <date>]` mark means
+the entry was re-run against the live graph, the source checkout, or the live
+install on that date. Treat anything unmarked as a claim awaiting re-proof.
 
 1. **A node-type property write silently drops the ref when bundled with any
    other property in the same call.** [verified 2026-08-30] The value still
@@ -193,6 +198,43 @@ date. Treat anything unmarked as a claim awaiting re-proof.
    *Verify:* `type -a logseq` in an interactive shell — **not** `which`, which
    is an external program and cannot see aliases. If reads come back whole in
    one shell but withheld in another, suspect this first.
+   *Where it points:* see 16.
+
+16. **The live Bounded-Graph-Access install is a sparse clone at `E:\Hume
+   General\Bounded-Graph-Access-Logseq`, and it can serve stale code while
+   `git status` says it is up to date.** [verified 2026-09-06] The clone is
+   `Ethan23p/extending-logseq-ethan` filtered to `Bounded-Graph-Access/*`
+   (`blob:none`, non-cone). Both entry points and the Claude Code guard hook
+   name absolute paths *inside* that clone — `~/bin/logseq` and
+   `~/bin/logseq.cmd` `exec node …/src/main.js`, and `~/.claude/settings.json`
+   runs `…/hooks/guard-logseq.js`. Nothing is copied out. **So upgrading is
+   `git pull` and nothing else; there is no reinstall step**, and equally,
+   whatever that clone currently has checked out is what the machine runs.
+
+   The trap is that a stale checkout looks healthy. Found on 2026-09-06 parked
+   on branch `worktree-bounded-graph-access-rename`, six commits behind `main`
+   — and `git status` reported *"up to date with
+   'origin/worktree-bounded-graph-access-rename'"*, which is true and reads
+   like a clean bill of health. Neither stamp helps: the commit in
+   `~/bin/logseq`'s header comment and `BGA_COMMIT` in `.install-state` record
+   the commit at *install* time and are never rewritten by a pull, so a
+   correct, current install carries a stale-looking stamp and a stale install
+   carries a plausible one. Only the branch comparison is load-bearing.
+   *Verify:* compare against the remote rather than reading status —
+
+   ```bash
+   D="E:/Hume General/Bounded-Graph-Access-Logseq"
+   git -C "$D" rev-parse --abbrev-ref HEAD          # expect: main
+   git -C "$D" fetch -q origin main
+   git -C "$D" rev-list --count HEAD..origin/main   # expect: 0
+   ```
+
+   A non-zero count means the machine is running old code no matter what
+   `git status` says. `node --test test/boundary.test.js test/guard.test.js`
+   in the clone confirms the pulled code is sound; it needs no graph.
+   The same check, but reading the live path out of the shim instead of
+   assuming it, is `bounded-graph-access/bootstrap.sh --check` in the
+   `ethans-plugins_Claude-Code` repo.
 
 13. **`thread-api/pull` results are expanded server-side past your selector —
    but this is the *pull* path only, not the query path.** [verified
