@@ -1,2 +1,7 @@
 # Answers captured by install.sh, so a re-run can offer them back as defaults.
 .install-state
+
+# This install's own mutable state, kept beside the code so a `git pull`
+# upgrade never touches either one.
+config.json
+cache.json

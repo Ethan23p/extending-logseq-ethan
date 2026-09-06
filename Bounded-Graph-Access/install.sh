@@ -197,7 +197,11 @@ else
   BIN_W="$HOME/bin"
 fi
 BIN="$HOME/bin"
-CONFIG_PATH="$HOME/.bounded-graph-access.json"
+# Config and cache both live in the package directory, so all of this
+# install's mutable state sits in one place and a `git pull` upgrade never
+# touches either (both are gitignored).
+CONFIG_PATH="$PKG_DIR/config.json"
+CACHE_PATH="$PKG_DIR/cache.json"
 
 # An alias or shell function beats PATH lookup outright, so either one silently
 # defeats the shim. A script cannot see interactive aliases — they are not
@@ -284,8 +288,10 @@ printf '\n'
 ask BGA_GRAPH "Graph name [Logseq-DB-Aurelius]:"
 BGA_GRAPH="${BGA_GRAPH:-Logseq-DB-Aurelius}"
 
-step "Tags whose nodes AND all their descendants are visible."
-ask BGA_INCLUDE "Include tags, comma separated [creative]:"
+step "Tags whose nodes AND all their descendants are visible. Nodes that point"
+step "at one of them — a journal entry naming the project — come in too."
+note "Answer 'all' for everything-except-the-excluded instead of a tag list."
+ask BGA_INCLUDE "Include tags, comma separated, or 'all' [creative]:"
 BGA_INCLUDE="${BGA_INCLUDE:-creative}"
 
 step "Tags that hide a node and everything under it. Exclusion beats inclusion."
@@ -310,22 +316,31 @@ write_env BGA_WORKSPACE "$BGA_WORKSPACE"
 write_env BGA_EXE "$BGA_EXE"
 write_env BGA_CLI "$BGA_CLI"
 
+# Written profile-shaped rather than flat, so the other posture is one word
+# away and visible in the file. The shim reads profiles; it never writes them.
 node -e '
 const fs = require("fs");
 const [graph, inc, exc, ws, exe, cli, out] = process.argv.slice(1);
 const list = (s) => s.split(",").map((x) => x.trim()).filter(Boolean);
+const configured = inc.trim().toLowerCase() === "all" ? "all" : list(inc);
+const exclude = list(exc);
 fs.writeFileSync(out, JSON.stringify({
   graph,
-  includeTags: list(inc),
-  excludeTags: list(exc),
-  workspacePage: ws.toLowerCase(),
   logseqExe: exe,
   logseqCli: cli,
+  workspacePage: ws.toLowerCase(),
+  activeProfile: "configured",
+  profiles: {
+    configured: { include: configured, exclude },
+    open: { include: "all", exclude },
+  },
 }, null, 2) + "\n");
 ' "$BGA_GRAPH" "$BGA_INCLUDE" "$BGA_EXCLUDE" "$BGA_WORKSPACE" "$BGA_EXE" "$BGA_CLI" \
   "$(cygpath -m "$CONFIG_PATH")"
 
 printf '  %s✓ wrote%s %s\n' "$GREEN" "$RESET" "$CONFIG_PATH"
+note "switch posture later by editing activeProfile in that file — the shim"
+note "reads it fresh on every call, so no restart is needed"
 pause "Press Enter to continue"
 
 # ── 3 ──────────────────────────────────────────────────────────────────────
@@ -493,6 +508,7 @@ pause "Press Enter to finish"
 
 finish
 note "config:    $CONFIG_PATH"
+note "cache:     $CACHE_PATH (rebuilt whenever the graph or the config changes)"
 note "entry:     $BIN/logseq and $BIN/logseq.cmd"
 note "version:   $PKG_VERSION (also stamped inside both entry points)"
 note "uninstall: bash \"$PKG_M/uninstall.sh\" (also stamped inside both entry points)"

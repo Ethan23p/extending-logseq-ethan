@@ -1,9 +1,14 @@
 {
   "graph": "Logseq-DB-Aurelius",
-  "includeTags": ["creative"],
-  "excludeTags": ["private"],
-  "workspacePage": "claude's workspace",
 
   "logseqExe": "C:\\Logseq-DB-app\\Logseq.exe",
-  "logseqCli": "C:\\Logseq-DB-app\\resources\\app.asar\\js\\logseq-cli.js"
+  "logseqCli": "C:\\Logseq-DB-app\\resources\\app.asar\\js\\logseq-cli.js",
+
+  "workspacePage": "claude's workspace",
+
+  "activeProfile": "creative",
+  "profiles": {
+    "creative": { "include": ["creative"], "exclude": ["private"] },
+    "open": { "include": "all", "exclude": ["private"] }
+  }
 }

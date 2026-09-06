@@ -82,20 +82,27 @@ function referrers(referrersOf, targets) {
 //   excluded = every node carrying an exclude tag and its descendants, plus
 //              every node refing such a node whose title is its content, and
 //              those nodes' descendants. Subtracted last — exclude wins.
-function closure({ parentEdges, refEdges, includeSeeds, excludeSeeds, workspaceSeeds, named }) {
+//
+// `includeAll` replaces the anchor half entirely: everything that is not
+// excluded. That is a posture, not a very long tag list, so it is expressed as
+// a predicate rather than by materialising every id in the graph.
+function closure({ parentEdges, refEdges, includeSeeds, excludeSeeds, workspaceSeeds, named, includeAll }) {
   const { forward: parentOf, reverse: childrenOf } = index(parentEdges || []);
   const { reverse: referrersOf } = index(refEdges || []);
   const namedSet = named instanceof Set ? named : new Set(named || []);
 
-  // Rules (1) and (2). Only these admit by reference — not their descendants,
-  // and not anything admitted by rule (3).
-  const base = new Set([...(includeSeeds || []), ...(workspaceSeeds || [])]);
-  // Rule (3).
-  const anchors = new Set([...base, ...referrers(referrersOf, base)]);
-  const anchorList = Array.from(anchors);
+  let inScope = null;
+  if (!includeAll) {
+    // Rules (1) and (2). Only these admit by reference — not their
+    // descendants, and not anything admitted by rule (3).
+    const base = new Set([...(includeSeeds || []), ...(workspaceSeeds || [])]);
+    // Rule (3).
+    const anchors = new Set([...base, ...referrers(referrersOf, base)]);
+    const anchorList = Array.from(anchors);
 
-  const inScope = descendants(childrenOf, anchorList);
-  for (const id of ancestors(parentOf, anchorList)) inScope.add(id);
+    inScope = descendants(childrenOf, anchorList);
+    for (const id of ancestors(parentOf, anchorList)) inScope.add(id);
+  }
 
   const outSet = descendants(childrenOf, Array.from(excludeSeeds || []));
 
@@ -113,11 +120,16 @@ function closure({ parentEdges, refEdges, includeSeeds, excludeSeeds, workspaceS
   for (const id of descendants(childrenOf, Array.from(tainted))) outSet.add(id);
 
   const allowed = new Set();
-  for (const id of inScope) if (!outSet.has(id)) allowed.add(id);
+  if (inScope) for (const id of inScope) if (!outSet.has(id)) allowed.add(id);
 
   return {
+    allowAll: Boolean(includeAll),
     allowed,
     excluded: outSet,
+    // The one honest answer to "is this id visible", whichever posture is in
+    // force. Callers holding a materialised set can use `allowed` directly;
+    // everything else should ask this.
+    admits: includeAll ? (id) => !outSet.has(id) : (id) => allowed.has(id),
     // The write boundary stays the workspace subtree and nothing else.
     // Ancestors and reference-admitted anchors widen what may be *read*; they
     // must never widen what may be written.
@@ -128,22 +140,30 @@ function closure({ parentEdges, refEdges, includeSeeds, excludeSeeds, workspaceS
 function compute(cfg) {
   const parentEdges = upstream.query(cfg, Q_PARENT_EDGES) || [];
   const refEdges = upstream.query(cfg, Q_REF_EDGES) || [];
-  const includeSeeds = upstream.query(cfg, Q_TAGGED, JSON.stringify([cfg.includeTags])) || [];
   const excludeSeeds = upstream.query(cfg, Q_TAGGED, JSON.stringify([cfg.excludeTags])) || [];
   const named = upstream.query(cfg, Q_NAMED) || [];
+
+  // Under `includeAll` there is no include closure to compute, so the queries
+  // feeding it are not run at all.
+  const includeSeeds = cfg.includeAll
+    ? []
+    : upstream.query(cfg, Q_TAGGED, JSON.stringify([cfg.includeTags])) || [];
 
   const workspaceRoot = cfg.workspacePage
     ? upstream.query(cfg, Q_PAGE_BY_NAME, JSON.stringify([cfg.workspacePage]))
     : undefined;
   const workspaceSeeds = typeof workspaceRoot === 'number' ? [workspaceRoot] : [];
 
-  const sets = closure({ parentEdges, refEdges, includeSeeds, excludeSeeds, workspaceSeeds, named });
+  const sets = closure({
+    parentEdges, refEdges, includeSeeds, excludeSeeds, workspaceSeeds, named,
+    includeAll: cfg.includeAll,
+  });
 
   // Page titles are names, not content, so a withheld page may be named.
   // Blocks are deliberately absent from this map.
   const pageTitles = {};
   for (const [id, title] of upstream.query(cfg, Q_PAGE_TITLES) || []) {
-    if (!sets.allowed.has(id)) pageTitles[id] = title;
+    if (!sets.admits(id)) pageTitles[id] = title;
   }
 
   // The excluded set is kept, not discarded, so the read side can tell a
@@ -151,6 +171,7 @@ function compute(cfg) {
   // Both are withheld from a return; only one carries a #private-style
   // decision.
   return {
+    allowAll: sets.allowAll,
     allowed: Array.from(sets.allowed),
     excluded: Array.from(sets.excluded),
     workspace: Array.from(sets.workspace),
@@ -187,13 +208,23 @@ function load(cfg) {
 // Changing what counts as included must invalidate the cache — and so must
 // changing the rules by which it is computed, which is what SCHEMA covers.
 function signature(cfg) {
-  return JSON.stringify([SCHEMA, cfg.graph, cfg.includeTags, cfg.excludeTags, cfg.workspacePage]);
+  return JSON.stringify([
+    SCHEMA, cfg.graph, cfg.includeTags, Boolean(cfg.includeAll), cfg.excludeTags, cfg.workspacePage,
+  ]);
 }
 
 function hydrate(raw) {
+  const excluded = new Set(raw.excluded || []);
+  // Under `includeAll` the allowed set was never materialised, so the thing
+  // the read side asks `.has()` of is the predicate instead. Same interface,
+  // no universe to enumerate.
+  const allowed = raw.allowAll
+    ? { has: (id) => !excluded.has(id) }
+    : new Set(raw.allowed);
   return {
-    allowed: new Set(raw.allowed),
-    excluded: new Set(raw.excluded || []),
+    allowAll: Boolean(raw.allowAll),
+    allowed,
+    excluded,
     workspace: new Set(raw.workspace),
     pageTitles: raw.pageTitles || {},
   };
