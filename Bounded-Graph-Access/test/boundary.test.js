@@ -5,6 +5,7 @@ const assert = require('node:assert');
 
 const reads = require('../src/reads');
 const writes = require('../src/writes');
+const upstream = require('../src/upstream');
 
 const scope = {
   allowed: new Set([100, 101, 102]),
@@ -12,6 +13,7 @@ const scope = {
   // 400, 900-999 were simply never pulled into scope — no decision at all.
   excluded: new Set([300, 800]),
   workspace: new Set([200, 201]),
+  workspaceRoot: 200,
   pageTitles: { 300: 'A Page Title', 400: 'Another Page' },
 };
 
@@ -142,43 +144,159 @@ test('aggregates are recognised, projections are not', () => {
 
 // --- writes ----------------------------------------------------------------
 
-const cfg = {};
+const cfg = { workspacePage: "claude's workspace" };
 
 test('a content write inside the workspace is allowed', () => {
   assert.strictEqual(writes.check(cfg, scope, 'upsert block', ['--target-id', '200']).allow, true);
 });
 
-test('a content write outside the workspace is declined', () => {
+test('a content write outside the workspace is declined, and says so as such', () => {
   const v = writes.check(cfg, scope, 'upsert block', ['--target-id', '999']);
   assert.strictEqual(v.allow, false);
-  assert.match(v.reason, /outside the workspace/);
+  assert.match(v.reason, /^out of bounds:/);
+  assert.match(v.reason, /outside the writable subtree/);
 });
 
 test('a vector of ids is declined if any one is outside', () => {
   const v = writes.check(cfg, scope, 'remove block', ['--id', '[200,999]']);
   assert.strictEqual(v.allow, false);
+  assert.match(v.reason, /999/);
 });
 
-test('vocabulary writes are declined outright', () => {
+test('vocabulary writes are unsupported — no subtree contains the change', () => {
   for (const c of ['upsert tag', 'upsert property', 'remove tag', 'remove property']) {
-    assert.strictEqual(writes.check(cfg, scope, c, ['--target-id', '200']).allow, false, c);
+    const v = writes.check(cfg, scope, c, ['--target-id', '200']);
+    assert.strictEqual(v.allow, false, c);
+    assert.match(v.reason, /^unsupported:/, c);
   }
 });
 
-test('graph-level commands are declined outright', () => {
+test('graph-level commands are unsupported', () => {
   for (const c of ['graph create', 'graph remove', 'graph import', 'graph backup remove']) {
-    assert.strictEqual(writes.check(cfg, scope, c, []).allow, false, c);
+    const v = writes.check(cfg, scope, c, []);
+    assert.strictEqual(v.allow, false, c);
+    assert.match(v.reason, /^unsupported:/, c);
   }
 });
 
-test('a write naming no target is declined', () => {
-  const v = writes.check(cfg, scope, 'upsert page', ['--title', 'New Free-standing Page']);
+test('a write naming no target is declined as free-standing', () => {
+  const v = writes.check(cfg, scope, 'upsert block', ['--content', 'orphan']);
   assert.strictEqual(v.allow, false);
-  assert.match(v.reason, /names no target/);
+  assert.match(v.reason, /^out of bounds:/);
+  assert.match(v.reason, /free-standing/);
 });
 
 test('an unrecognised write command is declined rather than guessed at', () => {
-  assert.strictEqual(writes.check(cfg, scope, 'upsert something-new', ['--target-id', '200']).allow, false);
+  const v = writes.check(cfg, scope, 'upsert something-new', ['--target-id', '200']);
+  assert.strictEqual(v.allow, false);
+  assert.match(v.reason, /^unsupported:/);
+});
+
+// --- writes that need to resolve a name or uuid ----------------------------
+//
+// resolveTargets asks the graph. These stub that lookup rather than spawning
+// the real CLI, so the rules can be tested on their own terms.
+
+const KNOWN_PAGES = { "claude's workspace": 200, 'a page title': 300 };
+const KNOWN_UUIDS = { 'uuid-inside': 201, 'uuid-outside': 999 };
+
+function withStubbedGraph(fn) {
+  const real = upstream.query;
+  upstream.query = (_cfg, edn, inputs) => {
+    const [arg] = JSON.parse(inputs);
+    return edn.includes(':block/uuid') ? KNOWN_UUIDS[arg] : KNOWN_PAGES[arg];
+  };
+  try { return fn(); } finally { upstream.query = real; }
+}
+
+test('--target-uuid is a real target, not a missing one', () => {
+  // It was absent from TARGET_FLAGS, so a legitimate, fully bounded write was
+  // declined for "names no target".
+  assert.ok(writes.TARGET_FLAGS.includes('--target-uuid'));
+  const v = withStubbedGraph(() => writes.check(cfg, scope, 'upsert block', ['--target-uuid', 'uuid-inside']));
+  assert.strictEqual(v.allow, true);
+});
+
+test('a --target-uuid outside the workspace is still declined', () => {
+  const v = withStubbedGraph(() => writes.check(cfg, scope, 'upsert block', ['--target-uuid', 'uuid-outside']));
+  assert.strictEqual(v.allow, false);
+  assert.match(v.reason, /^out of bounds:/);
+});
+
+test('a uuid nothing answers to is an unknown target', () => {
+  const v = withStubbedGraph(() => writes.check(cfg, scope, 'upsert block', ['--target-uuid', 'uuid-nobody-has']));
+  assert.strictEqual(v.allow, false);
+  assert.match(v.reason, /^unknown target:/);
+  assert.match(v.reason, /uuid-nobody-has/);
+});
+
+test('a --target-page that does not exist is an unknown target', () => {
+  const v = withStubbedGraph(() => writes.check(cfg, scope, 'upsert block', ['--target-page', 'No Such Page']));
+  assert.strictEqual(v.allow, false);
+  assert.match(v.reason, /^unknown target:/);
+});
+
+test('upsert page with an unresolvable --page is declined BY RULE as a creation', () => {
+  // `upsert page` has no target flags at all — only --id and --page, and on
+  // this command --page names the page being written. So this is a request to
+  // create a free-standing page, and it is declined as one rather than falling
+  // out of the generic "cannot resolve" branch.
+  const v = withStubbedGraph(() => writes.check(cfg, scope, 'upsert page', ['--page', 'Cog-Graph test review']));
+  assert.strictEqual(v.allow, false);
+  assert.match(v.reason, /^out of bounds:/);
+  assert.match(v.reason, /would create a new page/);
+  assert.match(v.reason, /Cog-Graph test review/);
+  assert.doesNotMatch(v.reason, /--target-id/, 'pages do not accept --target-id; do not advise it');
+});
+
+test('upsert page on a page that exists is judged on where that page is', () => {
+  const inside = withStubbedGraph(() => writes.check(cfg, scope, 'upsert page', ['--page', "Claude's Workspace"]));
+  assert.strictEqual(inside.allow, true);
+
+  const outside = withStubbedGraph(() => writes.check(cfg, scope, 'upsert page', ['--page', 'A Page Title']));
+  assert.strictEqual(outside.allow, false);
+  assert.match(outside.reason, /^out of bounds:/);
+});
+
+test('upsert page --id skips the creation rule entirely', () => {
+  assert.strictEqual(writes.check(cfg, scope, 'upsert page', ['--id', '200']).allow, true);
+});
+
+// --- every message has to teach --------------------------------------------
+
+test('every declined write names the boundary and a command that works', () => {
+  const declined = [
+    ['upsert block', ['--target-id', '999']],
+    ['upsert block', ['--content', 'orphan']],
+    ['upsert page', ['--page', 'Brand New Page']],
+    ['upsert block', ['--target-page', 'No Such Page']],
+  ];
+  for (const [command, argv] of declined) {
+    const v = withStubbedGraph(() => writes.check(cfg, scope, command, argv));
+    assert.strictEqual(v.allow, false, command);
+    assert.match(v.reason, /Writable boundary: the page "claude's workspace" \(id 200\)/, command);
+    assert.match(v.reason, /Instead: logseq upsert block --target-page/, command);
+    assert.match(v.reason, /Nothing was written\./, command);
+  }
+});
+
+test('every declined write carries one of the four prefixes', () => {
+  const PREFIX = /^(out of bounds|unsupported|unknown target|unfilterable): /;
+  const cases = [
+    ['graph create', []],
+    ['upsert tag', ['--target-id', '200']],
+    ['upsert nonsense', ['--target-id', '200']],
+    ['upsert block', ['--target-id', '999']],
+    ['upsert block', ['--content', 'orphan']],
+    ['upsert page', ['--page', 'Brand New Page']],
+    ['upsert block', ['--target-uuid', 'uuid-nobody-has']],
+  ];
+  for (const [command, argv] of cases) {
+    const v = withStubbedGraph(() => writes.check(cfg, scope, command, argv));
+    assert.strictEqual(v.allow, false, command);
+    assert.match(v.reason, PREFIX, `${command} ${argv.join(' ')}`);
+    assert.doesNotMatch(v.reason, /declining rather than guessing/, 'no editorialising');
+  }
 });
 
 // The closure itself is pinned in test/closure.test.js.

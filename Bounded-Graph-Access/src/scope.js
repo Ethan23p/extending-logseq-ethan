@@ -134,6 +134,9 @@ function closure({ parentEdges, refEdges, includeSeeds, excludeSeeds, workspaceS
     // Ancestors and reference-admitted anchors widen what may be *read*; they
     // must never widen what may be written.
     workspace: descendants(childrenOf, Array.from(workspaceSeeds || [])),
+    // Carried explicitly rather than recovered from the set's iteration
+    // order, because a declined write quotes it back as the writable boundary.
+    workspaceRoot: (workspaceSeeds || [])[0] !== undefined ? workspaceSeeds[0] : null,
   };
 }
 
@@ -175,6 +178,7 @@ function compute(cfg) {
     allowed: Array.from(sets.allowed),
     excluded: Array.from(sets.excluded),
     workspace: Array.from(sets.workspace),
+    workspaceRoot: sets.workspaceRoot,
     pageTitles,
   };
 }
@@ -226,6 +230,7 @@ function hydrate(raw) {
     allowed,
     excluded,
     workspace: new Set(raw.workspace),
+    workspaceRoot: raw.workspaceRoot === undefined ? null : raw.workspaceRoot,
     pageTitles: raw.pageTitles || {},
   };
 }

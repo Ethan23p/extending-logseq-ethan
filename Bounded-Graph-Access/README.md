@@ -125,16 +125,54 @@ real binary directly.
 ## Configure
 
 `install.sh` writes this for you. To do it by hand, copy `config.example.json`
-to `~/.bounded-graph-access.json`, or point `BOUNDED_GRAPH_ACCESS_CONFIG` at
-it. Every key is optional; defaults are in `src/config.js`.
+to `config.json` **in this package's directory**, or point
+`BOUNDED_GRAPH_ACCESS_CONFIG` at it. Every key is optional; defaults are in
+`src/config.js`.
+
+Config and cache both live beside the code and are gitignored, so a `git pull`
+upgrade never touches either. An install predating this has its old
+`~/.bounded-graph-access.json` copied forward on first run, with a note on
+stderr.
 
 | key | meaning |
 |---|---|
 | `graph` | the graph this boundary describes. Commands aimed elsewhere are declined. |
-| `includeTags` | tags whose nodes, and all their descendants, are visible |
+| `includeTags` | tags whose nodes are visible, along with everything beneath them, everything above them, and anything pointing at them |
 | `excludeTags` | tags whose nodes, and all their descendants, are **excluded** — deny wins |
 | `workspacePage` | page name (lowercased) whose subtree is writable, and readable |
+| `activeProfile` / `profiles` | named postures; see below |
 | `logseqExe` / `logseqCli` | the real CLI, called directly so the shim never re-enters itself |
+
+### Profiles
+
+A profile names one posture, and `activeProfile` picks it. The shim reads the
+file fresh on every call, so switching takes effect immediately — and the shim
+never writes this file itself, since Claude's own shell calls go through it.
+
+```json
+{
+  "activeProfile": "creative",
+  "profiles": {
+    "creative": { "include": ["creative"], "exclude": ["private"] },
+    "open":     { "include": "all",        "exclude": ["private"] }
+  }
+}
+```
+
+`"include": "all"` means everything except the exclude closure. Note that
+`includeTags: []` does **not** say this — it yields workspace-only, the
+opposite.
+
+### What is visible
+
+A node is visible if it carries an include tag, is the workspace page, or
+**points at** one of those two — plus everything beneath any of those, and
+everything above them as provenance. That third rule is what puts a journal
+entry mentioning `[[Some Project]]` in scope: it is a child of the journal, not
+of the project, so descending parents alone never reached it.
+
+It is one hop. Pointing at a node that was itself admitted by pointing does not
+admit you. Excludes are subtracted last and always win.
 
 ## Verify
 
@@ -150,7 +188,13 @@ survived rather than what was found.
 logseq upsert block --target-id <an id outside the workspace> --content "x"
 ```
 
-Declined before it runs.
+Declined before it runs, with a message naming the rule, where this command
+sits relative to it, and a command that works. Every decline carries one of
+four prefixes — `out of bounds:`, `unsupported:`, `unknown target:` or
+`unfilterable:` — saying which kind of wall it is.
+
+Nothing here masks an upstream error: reads bail on a non-zero exit code before
+filtering, and a declined write never reaches Logseq at all.
 
 `logseq --help`, `logseq skill show`, `logseq example`, `logseq graph list` and
 `logseq server list` all pass through untouched, so the CLI's own documentation
@@ -190,6 +234,13 @@ checkout)` means the package is a loose copy, and nothing can tell you its age.
   carries meaning. Without this a broad search is thousands of markers burying
   a handful of results — a search for "Cass" goes from 1,362 lines to 10,
   holding all three real hits.
+- **A node mentioning both an included and an excluded thing goes dark**, and
+  takes the included mention with it. Pointing at an excluded node whose title
+  *is* its content would render that content inline on an otherwise-allowed
+  line, so the referring node is excluded too. Deny-wins working as specified;
+  it renders as `[excluded]` rather than vanishing, so the agent sees a hole
+  and can ask about it. Pointing at an excluded node that has a **name** is
+  fine — names are not content.
 - **Withheld table rows lose their trailing column padding.** The id column
   stays aligned; the rest does not. Cosmetic.
 - **Warm cost is about a second**, spent on one query that checks whether the
@@ -237,7 +288,9 @@ The exact command is also stamped into both installed entry points — `cat
 ## Tests
 
 ```
-node --test test/boundary.test.js test/guard.test.js
+npm test
 ```
 
-Offline — no graph required.
+Offline — no graph required. The set model is a pure function of raw graph
+facts (`closure()` in `src/scope.js`), so every rule about what is visible is
+pinned against a hand-written fixture rather than against the live graph.
