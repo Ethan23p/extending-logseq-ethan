@@ -6,5 +6,5 @@
   "private": true,
   "engines": { "node": ">=18" },
   "bin": { "logseq": "./bin/logseq" },
-  "scripts": { "test": "node --test test/boundary.test.js" }
+  "scripts": { "test": "node --test" }
 }

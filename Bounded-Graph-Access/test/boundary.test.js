@@ -5,7 +5,6 @@ const assert = require('node:assert');
 
 const reads = require('../src/reads');
 const writes = require('../src/writes');
-const { descendants } = require('../src/scope');
 
 const scope = {
   allowed: new Set([100, 101, 102]),
@@ -182,10 +181,4 @@ test('an unrecognised write command is declined rather than guessed at', () => {
   assert.strictEqual(writes.check(cfg, scope, 'upsert something-new', ['--target-id', '200']).allow, false);
 });
 
-// --- closure ---------------------------------------------------------------
-
-test('descendants includes the seed and walks transitively', () => {
-  const childrenOf = new Map([[1, [2, 3]], [3, [4]]]);
-  const d = descendants(childrenOf, [1]);
-  assert.deepStrictEqual([...d].sort((a, b) => a - b), [1, 2, 3, 4]);
-});
+// The closure itself is pinned in test/closure.test.js.
