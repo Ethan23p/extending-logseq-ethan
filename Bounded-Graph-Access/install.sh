@@ -463,22 +463,29 @@ printf '\n'
 
 SETTINGS="$HOME/.claude/settings.json"
 if confirm "Add the guard to $SETTINGS?"; then
+  # One entry per shell tool, one handler per `if` rule, so the guard runs only
+  # on commands that could reach Logseq. Existing guard entries are replaced,
+  # not kept: older installs wrote a Bash-only one with no `if`, which ran on
+  # every Bash call and never saw PowerShell.
   node -e '
 const fs = require("fs");
 const [file, hookPath] = process.argv.slice(1);
+const { hookEntries } = require(hookPath);
 let s = {};
 try { s = JSON.parse(fs.readFileSync(file, "utf8")); } catch (e) {}
 s.hooks = s.hooks || {};
-s.hooks.PreToolUse = s.hooks.PreToolUse || [];
-const cmd = `node "${hookPath}"`;
-const already = JSON.stringify(s.hooks.PreToolUse).includes("guard-logseq");
-if (!already) {
-  s.hooks.PreToolUse.push({ matcher: "Bash", hooks: [{ type: "command", command: cmd }] });
+const isGuard = (h) => (h.hooks || []).some((x) => (x.command || "").includes("guard-logseq"));
+const before = (s.hooks.PreToolUse || []).filter(isGuard);
+s.hooks.PreToolUse = (s.hooks.PreToolUse || []).filter((h) => !isGuard(h));
+const entries = hookEntries(`node "${hookPath}"`);
+if (JSON.stringify(before) === JSON.stringify(entries)) {
+  s.hooks.PreToolUse.push(...before);
+  console.log("already present");
+} else {
+  s.hooks.PreToolUse.push(...entries);
   fs.mkdirSync(require("path").dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(s, null, 2) + "\n");
-  console.log("added");
-} else {
-  console.log("already present");
+  console.log(before.length ? "updated" : "added");
 }
 ' "$(cygpath -m "$SETTINGS")" "$PKG_M/hooks/guard-logseq.js" \
     | sed 's/^/  /' \

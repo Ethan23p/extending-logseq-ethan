@@ -3,9 +3,54 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 
-const { findBypass, stripHeredocs } = require('../hooks/guard-logseq');
+const { findBypass, stripHeredocs, IF_PATTERNS, hookEntries } = require('../hooks/guard-logseq');
 
 const denied = (cmd) => findBypass(cmd) !== null;
+
+// --- the harness prefilter must never hide a bypass from the guard ------------
+
+// Approximates the harness's glob: `*` spans anything, the rest is literal.
+// Deliberately case-sensitive, the stricter reading, so a pass here cannot
+// be leaning on case-folding the harness may not do.
+const globs = IF_PATTERNS.map((p) => {
+  const src = p.split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*');
+  return new RegExp('^' + src + '$', 's');
+});
+const prefiltered = (cmd) => globs.some((g) => g.test(cmd));
+
+test('every command the guard denies also passes the if-prefilter', () => {
+  const samples = [
+    'C:\\Logseq-DB-app\\Logseq.exe --version',
+    'c:\\logseq-db-app\\logseq.exe --version',
+    'C:\\LOGSEQ-DB-APP\\LOGSEQ.EXE --version',
+    'node "C:/Logseq-DB-app/resources/app.asar/js/logseq-cli.js" show',
+    'C:\\Users\\Ethan\\AppData\\Local\\Microsoft\\WindowsApps\\logseq.cmd list page',
+    'LOGSEQ_CLI_BASE_URL=http://127.0.0.1:55857 logseq show --page x',
+    'export LOGSEQ_CLI_BASE_URL=http://127.0.0.1:55857',
+    'curl -s http://127.0.0.1:12315/api',
+    'curl "http://[::1]:12315/api"',
+    '& "C:\\Logseq-DB-app\\Logseq.exe" graph list',
+    '$env:LOGSEQ_CLI_BASE_URL = "http://127.0.0.1:55857"',
+    'Invoke-RestMethod http://127.0.0.1:12315/api',
+  ];
+  for (const cmd of samples) {
+    if (!denied(cmd)) continue;
+    assert.ok(prefiltered(cmd), `prefilter would skip the guard for: ${cmd}`);
+  }
+});
+
+test('the prefilter skips commands with nothing to do with Logseq', () => {
+  assert.ok(!prefiltered('git status'));
+  assert.ok(!prefiltered('npm test'));
+});
+
+test('both shell tools get the same prefiltered handlers', () => {
+  const entries = hookEntries('node guard');
+  assert.deepStrictEqual(entries.map((e) => e.matcher), ['Bash', 'PowerShell']);
+  for (const e of entries) {
+    assert.deepStrictEqual(e.hooks.map((h) => h.if), IF_PATTERNS.map((p) => `${e.matcher}(${p})`));
+  }
+});
 
 // --- the bypasses that must always be caught ---------------------------------
 
