@@ -19,6 +19,29 @@ const BYPASS = [
   { re: /(?:127\.0\.0\.1|localhost|\[::1\])\s*:\s*12315/i, what: 'the Electron API server on 12315' },
 ];
 
+// Both shell tools can name the real binary, so both are guarded. Heredoc
+// stripping below is bash syntax; a PowerShell here-string is left in place,
+// which errs toward a false positive, never a hole.
+const TOOLS = ['Bash', 'PowerShell'];
+
+// Harness-side prefilter, one hook handler per pattern, so node is spawned
+// only for commands that could reach Logseq instead of on every shell call. A
+// hook's `if` takes exactly one permission rule, hence a list. `*ogseq*`
+// catches Logseq.exe, logseq-cli.js, logseq.cmd and plain `logseq` whatever
+// the case of the first letter; `*OGSEQ*` catches LOGSEQ_CLI_BASE_URL. The
+// docs call `if` best-effort — where it cannot tell what a command is, it runs
+// the hook anyway — so it narrows the trigger and BYPASS above stays the
+// authority. test/guard.test.js checks every BYPASS pattern is covered.
+const IF_PATTERNS = ['*ogseq*', '*OGSEQ*', '*12315*'];
+
+// The settings.json PreToolUse entries: one per tool, one handler per pattern.
+function hookEntries(command) {
+  return TOOLS.map((tool) => ({
+    matcher: tool,
+    hooks: IF_PATTERNS.map((p) => ({ type: 'command', command, if: `${tool}(${p})` })),
+  }));
+}
+
 // A heredoc body is data, not a command: `cat > notes.md <<'EOF'` writing a
 // paragraph about Logseq.exe is prose, and blocking it stops this package's
 // own documentation from being edited through a shell. Bodies are stripped
@@ -96,4 +119,4 @@ function main() {
 
 if (require.main === module) main();
 
-module.exports = { findBypass, stripHeredocs, BYPASS };
+module.exports = { findBypass, stripHeredocs, BYPASS, IF_PATTERNS, hookEntries };
