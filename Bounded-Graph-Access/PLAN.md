@@ -20,12 +20,23 @@ discarded. Anything outside `allowed` is withheld; `excluded` says which of
 two reasons applies. The workspace is included in `allowed` so the agent can
 see what it has just written. Measured at ~1.9s fetch plus <1ms closure.
 
-**Embeds.** An embed is a block whose `:block/link` points at its source, and
-the CLI renders the source's subtree in place. Embedding on an included page is
-the user associating that content, so the source subtree joins `allowed`,
-transitively — `#private` still wins. Embeds whose host sits in the workspace
-are not followed: the agent writes there, and could otherwise embed its way to
-anything.
+**Association beyond tags.** Three more ways the user ties content to an
+included page, each pulling a subtree into `allowed`; `#private` still wins,
+and the rules run to a fixed point since each can feed the others.
+
+- *Embeds.* A block whose `:block/link` points at a source renders that
+  source's subtree in place, so an embed under included content brings the
+  source in. Hosts in the workspace are not followed: the agent writes there,
+  and could otherwise embed its way to anything.
+- *References.* A block that references an included page — journal notes under
+  `[[That Page]]` — joins with its descendants. References to blocks do not
+  count, only pages. Every block pulled in this way sits outside the workspace,
+  so it was user-authored.
+- *Aliases.* An alias stands for its page; the two share a disposition, so a
+  reference to either counts.
+
+On Logseq-DB-Aurelius (10/24/26) these took `allowed` from ~5.6k to ~16.9k
+nodes, nearly all of it journal notes under references.
 
 Invalidated against `[:find (max ?t) :where [?b :block/updated-at ?t]]`,
 compared for **inequality** — a deletion lowers the max.

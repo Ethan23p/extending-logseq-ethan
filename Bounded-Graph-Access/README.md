@@ -131,7 +131,7 @@ it. Every key is optional; defaults are in `src/config.js`.
 | key | meaning |
 |---|---|
 | `graph` | the graph this boundary describes. Commands aimed elsewhere are declined. |
-| `includeTags` | tags whose nodes, and all their descendants, are visible — as is anything they embed, with its descendants |
+| `includeTags` | tags whose nodes, and all their descendants, are visible — as is anything they embed, and any block that references an included page (or its alias), each with its descendants |
 | `excludeTags` | tags whose nodes, and all their descendants, are **excluded** — deny wins |
 | `workspacePage` | page name (lowercased) whose subtree is writable, and readable |
 | `logseqExe` / `logseqCli` | the real CLI, called directly so the shim never re-enters itself |
