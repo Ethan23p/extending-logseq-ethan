@@ -5,7 +5,7 @@ const assert = require('node:assert');
 
 const reads = require('../src/reads');
 const writes = require('../src/writes');
-const { descendants, withEmbeds } = require('../src/scope');
+const { descendants, widen } = require('../src/scope');
 
 const scope = {
   allowed: new Set([100, 101, 102]),
@@ -204,38 +204,80 @@ const sorted = (s) => [...s].sort((a, b) => a - b);
 
 test('an embed on an included block brings its source subtree into scope', () => {
   const f = embedFixture();
-  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[2, 10]]);
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { links: [[2, 10]] });
   assert.deepStrictEqual(sorted(f.allowed), [1, 2, 10, 11, 12, 20, 40]);
 });
 
 test('embeds chain: embedded content that embeds is followed too', () => {
   const f = embedFixture();
   f.childrenOf.set(60, [61]);
-  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[2, 10], [12, 60]]);
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { links: [[2, 10], [12, 60]] });
   assert.ok(f.allowed.has(60) && f.allowed.has(61));
 });
 
 test('an embed never overrides an exclude — deny still wins', () => {
   const f = embedFixture();
-  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[20, 30]]);
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { links: [[20, 30]] });
   assert.ok(!f.allowed.has(30) && !f.allowed.has(31));
 });
 
 test('an excluded subtree inside an embedded source stays withheld', () => {
   const f = embedFixture();
   f.outSet.add(12);
-  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[2, 10]]);
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { links: [[2, 10]] });
   assert.ok(f.allowed.has(11) && !f.allowed.has(12));
 });
 
 test('an embed authored inside the workspace does not widen scope', () => {
   const f = embedFixture();
-  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[40, 50]]);
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { links: [[40, 50]] });
   assert.ok(!f.allowed.has(50) && !f.allowed.has(51));
 });
 
 test('an embed on a withheld block does not widen scope', () => {
   const f = embedFixture();
-  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[99, 10]]);
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { links: [[99, 10]] });
   assert.ok(!f.allowed.has(10));
+});
+
+// Page references: 70 is an included page; 80 and 90 are journal blocks
+// outside scope. 80 references 70 and has a child 81; 90 references a page
+// that was never included. 75 is an alias entity of 70.
+function refFixture() {
+  const f = embedFixture();
+  f.childrenOf.set(80, [81]);
+  f.allowed.add(70);
+  return { ...f, pages: new Set([70, 75, 95]) };
+}
+
+test('a block referencing an included page joins scope with its descendants', () => {
+  const f = refFixture();
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { refs: [[80, 70], [90, 95]], pages: f.pages });
+  assert.ok(f.allowed.has(80) && f.allowed.has(81));
+  assert.ok(!f.allowed.has(90));
+});
+
+test('a reference to an included block, not a page, does not widen scope', () => {
+  const f = refFixture();
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { refs: [[80, 2]], pages: f.pages });
+  assert.ok(!f.allowed.has(80));
+});
+
+test('a referencing block under an exclude tag stays withheld', () => {
+  const f = refFixture();
+  f.outSet.add(81);
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { refs: [[80, 70]], pages: f.pages });
+  assert.ok(f.allowed.has(80) && !f.allowed.has(81));
+});
+
+test('an alias shares its page’s scope, and references to the alias count', () => {
+  const f = refFixture();
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { aliases: [[70, 75]], refs: [[80, 75]], pages: f.pages });
+  assert.ok(f.allowed.has(75) && f.allowed.has(80));
+});
+
+test('rules feed each other: a referencing block’s embed is followed', () => {
+  const f = refFixture();
+  widen(f.childrenOf, f.allowed, f.outSet, f.wsSet, { refs: [[80, 70]], links: [[81, 10]], pages: f.pages });
+  assert.ok(f.allowed.has(10) && f.allowed.has(12));
 });

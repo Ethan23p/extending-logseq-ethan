@@ -6,7 +6,10 @@ const upstream = require('./upstream');
 const Q_MAX_UPDATED = '[:find (max ?t) . :where [?b :block/updated-at ?t]]';
 const Q_PARENT_EDGES = '[:find ?c ?p :where [?c :block/parent ?p]]';
 const Q_LINK_EDGES = '[:find ?e ?t :where [?e :block/link ?t]]';
+const Q_PAGE_REF_EDGES = '[:find ?b ?p :where [?b :block/refs ?p] [?p :block/name]]';
+const Q_ALIAS_EDGES = '[:find ?p ?a :where [?p :block/alias ?a]]';
 const Q_TAGGED ='[:find [?b ...] :in $ [?name ...] :where [?t :block/name ?name] [?b :block/tags ?t]]';
+const Q_TAG_PAGES = '[:find [?t ...] :in $ [?name ...] :where [?t :block/name ?name]]';
 const Q_PAGE_BY_NAME = '[:find ?e . :in $ ?name :where [?e :block/name ?name]]';
 const Q_PAGE_TITLES = '[:find ?e ?t :where [?e :block/name] [?e :block/title ?t]]';
 
@@ -25,33 +28,46 @@ function descendants(childrenOf, seeds) {
   return out;
 }
 
-// An embed is a block whose :block/link points at its source; the CLI renders
-// the source's subtree in place under it. Embedding something on an included
-// page is the user associating it, so the source subtree joins `allowed` —
-// transitively, since embedded content can embed in turn. Deny still wins.
+// Beyond tags, the user associates content with an included page in three ways,
+// and each pulls a subtree into `allowed`. Deny still wins throughout.
 //
-// Hosts inside the workspace never widen scope. The workspace is the one place
-// an agent can write, and an embed it authored there would otherwise be a way
-// to read anything not excluded.
-function withEmbeds(childrenOf, allowed, outSet, wsSet, linkEdges) {
-  const linksFrom = new Map();
-  for (const [host, source] of linkEdges) {
-    let ts = linksFrom.get(host);
-    if (!ts) linksFrom.set(host, (ts = []));
-    ts.push(source);
-  }
-  const follows = (id) => linksFrom.has(id) && !wsSet.has(id);
+// - Embeds. A block whose :block/link points at a source renders that source's
+//   subtree in place, so an embed under included content brings the source in.
+//   Hosts inside the workspace are not followed: the workspace is the one place
+//   an agent writes, and an embed it authored there would otherwise be a way to
+//   read anything not excluded.
+// - References. A block that references an included page — notes written in a
+//   journal under [[That Page]] — joins with its descendants. Only blocks outside
+//   the workspace can be pulled in this way, so every one was user-authored.
+// - Aliases. An alias stands for its page, so the two share a disposition.
+//
+// Each rule can feed the others (an embedded page gains references; a
+// referencing block embeds), so they run to a fixed point.
+function widen(childrenOf, allowed, outSet, wsSet, edges) {
+  const { links = [], refs = [], aliases = [], pages = new Set() } = edges;
+  const add = (seed) => {
+    let grew = false;
+    for (const id of descendants(childrenOf, [seed])) {
+      if (allowed.has(id) || outSet.has(id)) continue;
+      allowed.add(id);
+      grew = true;
+    }
+    return grew;
+  };
+  const anchor = (id) => pages.has(id) && allowed.has(id);
 
-  const stack = [];
-  for (const id of allowed) if (follows(id)) stack.push(id);
-  while (stack.length) {
-    for (const source of linksFrom.get(stack.pop())) {
-      if (allowed.has(source) || outSet.has(source)) continue;
-      for (const id of descendants(childrenOf, [source])) {
-        if (allowed.has(id) || outSet.has(id)) continue;
-        allowed.add(id);
-        if (follows(id)) stack.push(id);
-      }
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const [host, source] of links) {
+      if (allowed.has(host) && !wsSet.has(host) && !allowed.has(source)) grew = add(source) || grew;
+    }
+    for (const [page, alias] of aliases) {
+      if (anchor(page) && !allowed.has(alias)) grew = add(alias) || grew;
+      if (anchor(alias) && !allowed.has(page)) grew = add(page) || grew;
+    }
+    for (const [block, page] of refs) {
+      if (anchor(page) && !allowed.has(block)) grew = add(block) || grew;
     }
   }
   return allowed;
@@ -66,8 +82,14 @@ function compute(cfg) {
     kids.push(child);
   }
 
-  const included = upstream.query(cfg, Q_TAGGED, JSON.stringify([cfg.includeTags])) || [];
-  const excluded = upstream.query(cfg, Q_TAGGED, JSON.stringify([cfg.excludeTags])) || [];
+  // A tag's own page shares its disposition. Its description, and the overview
+  // of everything carrying it, are where the user reads the tag as a whole.
+  const tagged = (names) => [
+    ...(upstream.query(cfg, Q_TAGGED, JSON.stringify([names])) || []),
+    ...(upstream.query(cfg, Q_TAG_PAGES, JSON.stringify([names])) || []),
+  ];
+  const included = tagged(cfg.includeTags);
+  const excluded = tagged(cfg.excludeTags);
 
   const workspaceRoot = cfg.workspacePage
     ? upstream.query(cfg, Q_PAGE_BY_NAME, JSON.stringify([cfg.workspacePage]))
@@ -82,12 +104,18 @@ function compute(cfg) {
   const allowed = new Set();
   for (const id of inSet) if (!outSet.has(id)) allowed.add(id);
   for (const id of wsSet) if (!outSet.has(id)) allowed.add(id);
-  withEmbeds(childrenOf, allowed, outSet, wsSet, upstream.query(cfg, Q_LINK_EDGES) || []);
+  const titled = upstream.query(cfg, Q_PAGE_TITLES) || [];
+  widen(childrenOf, allowed, outSet, wsSet, {
+    links: upstream.query(cfg, Q_LINK_EDGES) || [],
+    refs: upstream.query(cfg, Q_PAGE_REF_EDGES) || [],
+    aliases: upstream.query(cfg, Q_ALIAS_EDGES) || [],
+    pages: new Set(titled.map(([id]) => id)),
+  });
 
   // Page titles are names, not content, so a withheld page may be named.
   // Blocks are deliberately absent from this map.
   const pageTitles = {};
-  for (const [id, title] of upstream.query(cfg, Q_PAGE_TITLES) || []) {
+  for (const [id, title] of titled) {
     if (!allowed.has(id)) pageTitles[id] = title;
   }
 
@@ -130,7 +158,7 @@ function load(cfg) {
 
 // Changing what counts as included must invalidate the cache too — the rule
 // itself as well as its inputs, hence RULES.
-const RULES = 2; // 2: embeds inherit their host's scope
+const RULES = 4; // 2: embeds; 3: page references and aliases; 4: tag pages
 function signature(cfg) {
   return JSON.stringify([RULES, cfg.graph, cfg.includeTags, cfg.excludeTags, cfg.workspacePage]);
 }
@@ -144,4 +172,4 @@ function hydrate(raw) {
   };
 }
 
-module.exports = { load, compute, descendants, withEmbeds };
+module.exports = { load, compute, descendants, widen };
