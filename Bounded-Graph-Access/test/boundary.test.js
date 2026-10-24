@@ -81,33 +81,71 @@ test('continuations of a withheld line are dropped, not re-marked', () => {
   assert.strictEqual((out.match(/not included/g) || []).length, 1);
 });
 
-test('a run of flat not-included rows collapses to one line', () => {
-  const input = ['901  a', '902  b', '903  c', '904  d'].join('\n');
-  const out = reads.human(input, scope);
-  assert.match(out, /… 4 not included …/);
-  assert.doesNotMatch(out, /901/);
+test('withheld rows in a flat result set become one tally, wherever they fall', () => {
+  // Sorted results interleave, so runs are short; a tally does not care.
+  const input = ['id     title', '901  a', '101  keep', '800  b', '902  c', 'Count: 4'].join('\n');
+  const out = reads.human(input, scope, { flat: true });
+  assert.doesNotMatch(out, /901|902|800/);
+  assert.match(out, /^… 2 not included, 1 excluded …$/m);
+  assert.match(out, /101  keep/);
+  assert.match(out, /^Count: 1$/m);
 });
 
-test('a run mixing excluded and not-included rows splits at the boundary', () => {
-  // 800 is excluded; the rest are merely not included. One label per category,
-  // so the excluded row breaks the collapse in two rather than joining it.
-  const input = ['901  a', '902  b', '903  c', '800  d', '904  e', '905  f', '906  g'].join('\n');
-  const out = reads.human(input, scope);
-  assert.strictEqual((out.match(/… 3 not included …/g) || []).length, 2);
-  assert.match(out, /800.*\[excluded\]/);
+test('a single-category tally names only that category', () => {
+  const out = reads.human(['901  a', '902  b'].join('\n'), scope, { flat: true });
+  assert.strictEqual(out, '… 2 not included …');
 });
 
-test('a short run keeps its ids', () => {
-  const out = reads.human(['901  a', '902  b'].join('\n'), scope);
-  assert.match(out, /901/);
-  assert.doesNotMatch(out, /…/);
+test('outside a flat result set, a root of show keeps its own marker', () => {
+  // What was asked for: "Ethan pointed me at that block, and it is withheld".
+  assert.strictEqual(reads.human('901 a', scope), '901 [not included]');
 });
 
-test('tree lines never collapse — indentation is the information', () => {
-  const input = ['999 ├── a', '998 ├── b', '997 └── c'].join('\n');
+test('a withheld subtree is one marker, its withheld descendants counted', () => {
+  const input = ['101 root', '999 ├── a', '998 │   ├── b', '997 │   └── c', '102 └── d'].join('\n');
   const out = reads.human(input, scope);
-  assert.doesNotMatch(out, /…/);
-  assert.strictEqual((out.match(/not included/g) || []).length, 3);
+  assert.match(out, /^999 ├── \[not included\] \(\+2 beneath\)$/m);
+  assert.doesNotMatch(out, /998|997/);
+  assert.match(out, /102 └── d/);
+});
+
+test('a withheld node stays as structure when something beneath it is allowed', () => {
+  const input = ['101 root', '999 ├── a', '998 │   ├── b', '102 │   └── visible'].join('\n');
+  const out = reads.human(input, scope);
+  assert.match(out, /999 ├── \[not included\] \(\+1 beneath\)/);
+  assert.match(out, /102 │   └── visible/);
+});
+
+test('a withheld journal header in Linked References keeps its name', () => {
+  const input = ['Linked References (1)', '400 x', '101 └── note under the ref'].join('\n');
+  const out = reads.human(input, scope, { flat: false });
+  assert.match(out, /400 \[not included: Another Page\]/);
+});
+
+test('Referenced Entities rows are tallied, even in show', () => {
+  const input = ['101 root', 'Referenced Entities (3)', '102 -> keep', '901 -> a', '300 -> b'].join('\n');
+  const out = reads.human(input, scope);
+  assert.match(out, /^Referenced Entities \(1\)$/m);
+  assert.match(out, /^… 1 not included, 1 excluded …$/m);
+});
+
+test('breadcrumbs keep their markers; they are ancestors, not descendants', () => {
+  const input = ['999 > a', '998   > b', '101 target'].join('\n');
+  const out = reads.human(input, scope);
+  assert.strictEqual((out.match(/not included/g) || []).length, 2);
+});
+
+test('json in flat mode drops top-level stubs into a tally, nested ones stay', () => {
+  const input = JSON.stringify({ data: { items: [
+    { 'db/id': 901, 'block/title': 'x' },
+    { 'db/id': 800, 'block/title': 'y' },
+    { 'db/id': 101, 'block/title': 'keep', 'block/refs': [{ 'db/id': 902 }] },
+  ] } });
+  const res = reads.json(input, scope, { flat: true });
+  const items = JSON.parse(res.text).data.items;
+  assert.strictEqual(items.length, 1);
+  assert.strictEqual(items[0]['block/refs'][0].access, 'not included');
+  assert.deepStrictEqual(res.stats.tally, { 'not included': 1, excluded: 1 });
 });
 
 test('json filtering marks withheld nodes with their category at any depth', () => {
