@@ -90,11 +90,15 @@ are names, not sensitive, and naming them helps the agent behave well around
 the holes. A withheld **block** may not: a block's title *is* its content.
 The closure already separates them, since pages carry `:block/name`.
 
-**Runs collapse within a category, not across it.** Three or more consecutive
-flat withheld rows collapse to `… N not included …` or `… N excluded …`; a
-category change splits the run rather than blending it, since "12 withheld"
-of unstated composition would erase the same distinction the per-row markers
-exist to preserve.
+**One marker per thing worth knowing.** A withheld node tells the agent two
+things worth keeping: that a node it was pointed at is withheld, and how much
+of a result it cannot see. So a root of `show` is always marked; in a tree, a
+withheld node is marked once and its withheld descendants fold into it as a
+count, unless something allowed sits beneath them; and flat rows — `search`,
+`list`, the Referenced Entities footer — become one tally per section, by
+category: `… N not included, M excluded …`. Collapsing only consecutive runs,
+the earlier rule, did little on sorted results, where withheld rows
+interleave with the rest.
 
 **Coupling surface: one fact.** Ids lead rendered lines. That is everything
 the read side of this boundary knows about Logseq.

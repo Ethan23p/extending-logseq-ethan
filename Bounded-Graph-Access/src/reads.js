@@ -14,11 +14,6 @@ const TABLE_HEADER = /^id\s+\S/;
 const COUNT = /^Count:\s*[\d,]+\s*$/;
 const REF_FOOTER = /^Referenced Entities\s*\(\s*[\d,]+\s*\)\s*$/;
 
-// Runs of this many withheld rows or more collapse to a single line. Shorter
-// runs keep their ids, which stay useful; a long run is just noise that buries
-// what survived.
-const COLLAPSE_AT = 3;
-
 const fmt = (n) => n.toLocaleString('en-US');
 
 // Two dispositions for anything not allowed, and they mean different things to
@@ -80,7 +75,7 @@ function classify(lines, scope) {
         type: 'id', id, allowed,
         category: allowed ? null : category(id, scope),
         indent: m[1], sep: m[3], rest: m[4],
-        lead, hasGlyph: /[│├└─>]/.test(lead),
+        lead, nested: /[│├└─]/.test(lead), crumb: lead.includes('>'),
       });
       continue;
     }
@@ -94,45 +89,71 @@ function classify(lines, scope) {
   return out;
 }
 
-function render(classified, scope) {
+// What an agent needs from a withheld node is narrow: that a node it was
+// pointed at is withheld, and roughly how much of a result set it cannot see.
+// Everything below serves one of those two, with as few lines as possible.
+//
+// - A root of `show` — what was asked for — is always marked.
+// - In a tree, a withheld node is marked once, and its withheld descendants
+//   fold into that marker as a count. A withheld node stays visible as
+//   structure if anything beneath it is allowed.
+// - Flat rows (search and list results, the Referenced Entities footer) carry
+//   no position worth keeping, so the withheld ones become one tally per
+//   section.
+function render(classified, scope, opts = {}) {
   const total = classified.filter((c) => c.type === 'id' && c.allowed).length;
-  const lines = [];
 
-  // Consecutive withheld rows with no tree glyphs are a flat list, so a run of
-  // them collapses to one line — but only within the same category, since
-  // "N excluded" and "N not included" are different claims and collapsing
-  // across them would blur that. Tree lines keep their individual markers,
-  // since there the indentation is the information.
-  let run = [];
+  // Tree shape, from depth. Breadcrumbs (`>`) are ancestors of what follows,
+  // not children, so they sit outside it.
+  const stack = [];
+  for (const c of classified) {
+    if (c.type !== 'id') continue;
+    if (c.crumb) { stack.length = 0; continue; }
+    c.depth = c.nested ? c.indent.length + c.lead.length : 0;
+    while (stack.length && stack[stack.length - 1].depth >= c.depth) stack.pop();
+    c.parent = stack.length ? stack[stack.length - 1] : null;
+    stack.push(c);
+  }
+  for (let i = classified.length - 1; i >= 0; i--) {
+    const c = classified[i];
+    if (c.type !== 'id' || !c.parent) continue;
+    c.parent.hasKids = true;
+    if (c.allowed || c.holdsAllowed) c.parent.holdsAllowed = true;
+  }
+
+  let inFooter = false;
+  for (const c of classified) {
+    if (c.type === 'refcount') inFooter = true;
+    if (c.type !== 'id' || c.allowed) continue;
+    if (c.crumb) c.show = 'mark';
+    else if (c.parent && !c.parent.allowed && !c.holdsAllowed) {
+      c.show = 'fold';
+      let a = c.parent;
+      while (a.show === 'fold') a = a.parent;
+      a.beneath = (a.beneath || 0) + 1;
+    } else if (!c.parent && !c.hasKids && (opts.flat || inFooter)) c.show = 'tally';
+    else c.show = 'mark';
+  }
+
+  const lines = [];
+  const tally = { 'not included': 0, excluded: 0 };
   const flush = () => {
-    if (!run.length) return;
-    if (run.length >= COLLAPSE_AT) {
-      lines.push(`${run[0].indent}… ${fmt(run.length)} ${run[0].category} …`);
-    } else {
-      for (const c of run) {
-        lines.push(`${c.indent}${c.id}${c.sep}${c.lead}${marker(c.id, scope)}`);
-      }
-    }
-    run = [];
+    const parts = Object.entries(tally).filter(([, n]) => n).map(([k, n]) => `${fmt(n)} ${k}`);
+    if (parts.length) lines.push(`… ${parts.join(', ')} …`);
+    tally['not included'] = tally.excluded = 0;
   };
 
   classified.forEach((c, i) => {
-    // A dropped continuation emits nothing, so it must not break a run in two.
-    const emits = !(c.type === 'cont' && !c.allowed);
-    const collapsible = c.type === 'id' && !c.allowed && !c.hasGlyph;
-    // A category change ends the run just as surely as a non-collapsible row
-    // would — each collapsed line asserts one category, not a mix.
-    const categoryChange = collapsible && run.length && run[0].category !== c.category;
-    if ((emits && !collapsible) || categoryChange) flush();
-
     switch (c.type) {
       case 'pass':
         lines.push(c.line);
         break;
       case 'count':
+        flush();
         lines.push(`Count: ${fmt(total)}`);
         break;
       case 'refcount': {
+        flush();
         const after = classified
           .slice(i + 1)
           .filter((x) => x.type === 'id' && x.allowed).length;
@@ -140,12 +161,11 @@ function render(classified, scope) {
         break;
       }
       case 'id':
-        if (c.allowed) {
-          lines.push(`${c.indent}${c.id}${c.sep}${c.rest}`);
-        } else if (c.hasGlyph) {
-          lines.push(`${c.indent}${c.id}${c.sep}${c.lead}${marker(c.id, scope)}`);
-        } else {
-          run.push(c);
+        if (c.allowed) lines.push(`${c.indent}${c.id}${c.sep}${c.rest}`);
+        else if (c.show === 'tally') tally[c.category]++;
+        else if (c.show === 'mark') {
+          const more = c.beneath ? ` (+${fmt(c.beneath)} beneath)` : '';
+          lines.push(`${c.indent}${c.id}${c.sep}${c.lead}${marker(c.id, scope)}${more}`);
         }
         break;
       case 'cont':
@@ -165,17 +185,30 @@ function render(classified, scope) {
 // is a known structural shape, or continues an allowed line. Anything else is
 // withheld — so a rendering change costs legibility, never a hole in the
 // boundary.
-function human(text, scope) {
+function human(text, scope, opts) {
   const trailing = text.endsWith('\n');
   const lines = text.replace(/\n$/, '').split('\n');
-  const result = render(classify(lines, scope), scope);
+  const result = render(classify(lines, scope), scope, opts);
   return trailing ? result + '\n' : result;
 }
 
 // ---------------------------------------------------------------------------
 
-function walk(node, scope, stats) {
-  if (Array.isArray(node)) return node.map((n) => walk(n, scope, stats));
+// In flat mode the outermost array is the result set, and withheld stubs in it
+// are dropped into stats.tally, the same as flat human rows. Arrays nested
+// inside a result keep their stubs.
+const stubs = new WeakSet();
+
+function walk(node, scope, stats, flat) {
+  if (Array.isArray(node)) {
+    const out = [];
+    for (const n of node) {
+      const w = walk(n, scope, stats, false);
+      if (flat && stubs.has(w)) stats.tally[w.access]++;
+      else out.push(w);
+    }
+    return out;
+  }
   if (node && typeof node === 'object') {
     if (Object.prototype.hasOwnProperty.call(node, 'db/id')) {
       const id = node['db/id'];
@@ -184,26 +217,27 @@ function walk(node, scope, stats) {
         const title = scope.pageTitles[id];
         const out = { 'db/id': id, access: category(id, scope) };
         if (title) out['block/title'] = title;
+        stubs.add(out);
         return out;
       }
     }
     const out = {};
-    for (const [k, v] of Object.entries(node)) out[k] = walk(v, scope, stats);
+    for (const [k, v] of Object.entries(node)) out[k] = walk(v, scope, stats, flat);
     return out;
   }
   if (typeof node === 'string') stats.sawString = true;
   return node;
 }
 
-function json(text, scope) {
+function json(text, scope, opts = {}) {
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch (e) {
     return { ok: false, reason: 'upstream returned unparseable JSON' };
   }
-  const stats = { sawId: false, sawString: false };
-  const filtered = walk(parsed, scope, stats);
+  const stats = { sawId: false, sawString: false, tally: { 'not included': 0, excluded: 0 } };
+  const filtered = walk(parsed, scope, stats, !!opts.flat);
   return { ok: true, stats, text: JSON.stringify(filtered) };
 }
 

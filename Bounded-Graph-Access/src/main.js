@@ -61,6 +61,8 @@ function route(argv) {
   return { kind: 'pass' };
 }
 
+const fmt = (n) => n.toLocaleString('en-US');
+
 function die(message) {
   process.stderr.write(`bounded-graph-access: ${message}\n`);
   process.exit(1);
@@ -100,7 +102,9 @@ function main() {
     emit(upstream.run(cfg, argv, { stdio: 'inherit' }));
   }
 
-  // Reads: run unchanged, then filter what comes back.
+  // Reads: run unchanged, then filter what comes back. Search and list return
+  // flat result sets, where a withheld row's position says nothing.
+  const flat = r.command !== 'show';
   const mode = flagValue(argv, ['-o', '--output'], 'human');
   const res = upstream.run(cfg, argv);
 
@@ -117,7 +121,7 @@ function main() {
   }
 
   if (mode === 'json') {
-    const out = reads.json(res.stdout, scope);
+    const out = reads.json(res.stdout, scope, { flat });
     if (!out.ok) die(`declined — ${out.reason}`);
     if (r.command === 'query' && out.stats.sawString && !out.stats.sawId) {
       die(
@@ -126,6 +130,13 @@ function main() {
       );
     }
     process.stdout.write(out.text + '\n');
+    const { tally } = out.stats;
+    if (tally['not included'] || tally.excluded) {
+      process.stderr.write(
+        `bounded-graph-access: withheld from these results — ${fmt(tally['not included'])} not included, ` +
+        `${fmt(tally.excluded)} excluded.\n`
+      );
+    }
     process.stderr.write(res.stderr);
     process.exit(0);
   }
@@ -140,7 +151,7 @@ function main() {
     );
   }
 
-  process.stdout.write(reads.human(res.stdout, scope));
+  process.stdout.write(reads.human(res.stdout, scope, { flat }));
   process.stderr.write(res.stderr);
   process.exit(0);
 }

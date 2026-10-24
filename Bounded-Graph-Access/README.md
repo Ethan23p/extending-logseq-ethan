@@ -183,13 +183,15 @@ checkout)` means the package is a loose copy, and nothing can tell you its age.
 - **Human-mode `query` is allowed only for aggregates.** Human `query` prints
   EDN; numbers describing the graph's shape pass, anything else is declined with
   a pointer to `--output json`.
-- **Runs of withheld rows collapse.** Three or more consecutive flat withheld
-  rows of the *same category* become one `… N not included …` (or `… N
-  excluded …`) line; shorter runs, and a change of category mid-run, keep
-  individual ids. Tree lines never collapse, since there the indentation
-  carries meaning. Without this a broad search is thousands of markers burying
-  a handful of results — a search for "Cass" goes from 1,362 lines to 10,
-  holding all three real hits.
+- **Withheld rows in a result set become a tally.** In `search` and `list`
+  results, and in a `show`'s Referenced Entities footer, withheld rows leave
+  their position for one `… N not included, M excluded …` line per section —
+  sorted results interleave, so a withheld row's place says nothing, and the
+  proportion is what matters. `--output json` drops the same rows from the
+  result array and reports the tally on stderr. In a tree, a withheld node is
+  one marker with its withheld descendants counted, `[not included] (+N
+  beneath)`; a root of `show`, what was asked for, is always marked. A search
+  for "the" goes from 16,090 lines to 10,407, every one of them content.
 - **Withheld table rows lose their trailing column padding.** The id column
   stays aligned; the rest does not. Cosmetic.
 - **Warm cost is about a second**, spent on one query that checks whether the
