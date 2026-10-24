@@ -9,6 +9,7 @@ const Q_LINK_EDGES = '[:find ?e ?t :where [?e :block/link ?t]]';
 const Q_PAGE_REF_EDGES = '[:find ?b ?p :where [?b :block/refs ?p] [?p :block/name]]';
 const Q_ALIAS_EDGES = '[:find ?p ?a :where [?p :block/alias ?a]]';
 const Q_TAGGED ='[:find [?b ...] :in $ [?name ...] :where [?t :block/name ?name] [?b :block/tags ?t]]';
+const Q_TAG_PAGES = '[:find [?t ...] :in $ [?name ...] :where [?t :block/name ?name]]';
 const Q_PAGE_BY_NAME = '[:find ?e . :in $ ?name :where [?e :block/name ?name]]';
 const Q_PAGE_TITLES = '[:find ?e ?t :where [?e :block/name] [?e :block/title ?t]]';
 
@@ -81,8 +82,14 @@ function compute(cfg) {
     kids.push(child);
   }
 
-  const included = upstream.query(cfg, Q_TAGGED, JSON.stringify([cfg.includeTags])) || [];
-  const excluded = upstream.query(cfg, Q_TAGGED, JSON.stringify([cfg.excludeTags])) || [];
+  // A tag's own page shares its disposition. Its description, and the overview
+  // of everything carrying it, are where the user reads the tag as a whole.
+  const tagged = (names) => [
+    ...(upstream.query(cfg, Q_TAGGED, JSON.stringify([names])) || []),
+    ...(upstream.query(cfg, Q_TAG_PAGES, JSON.stringify([names])) || []),
+  ];
+  const included = tagged(cfg.includeTags);
+  const excluded = tagged(cfg.excludeTags);
 
   const workspaceRoot = cfg.workspacePage
     ? upstream.query(cfg, Q_PAGE_BY_NAME, JSON.stringify([cfg.workspacePage]))
@@ -151,7 +158,7 @@ function load(cfg) {
 
 // Changing what counts as included must invalidate the cache too — the rule
 // itself as well as its inputs, hence RULES.
-const RULES = 3; // 2: embeds; 3: page references and aliases
+const RULES = 4; // 2: embeds; 3: page references and aliases; 4: tag pages
 function signature(cfg) {
   return JSON.stringify([RULES, cfg.graph, cfg.includeTags, cfg.excludeTags, cfg.workspacePage]);
 }

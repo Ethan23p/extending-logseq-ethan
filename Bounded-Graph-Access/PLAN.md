@@ -35,6 +35,11 @@ and the rules run to a fixed point since each can feed the others.
 - *Aliases.* An alias stands for its page; the two share a disposition, so a
   reference to either counts.
 
+A tag's own page shares the tag's disposition, so `#Project`'s page — its
+schema, and the entry point for the user's overview of everything tagged — is
+visible when `project` is included. (`list node --tags project` is the CLI's
+equivalent of that overview.)
+
 On Logseq-DB-Aurelius (10/24/26) these took `allowed` from ~5.6k to ~16.9k
 nodes, nearly all of it journal notes under references.
 
