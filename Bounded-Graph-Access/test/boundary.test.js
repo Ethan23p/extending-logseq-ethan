@@ -5,7 +5,7 @@ const assert = require('node:assert');
 
 const reads = require('../src/reads');
 const writes = require('../src/writes');
-const { descendants } = require('../src/scope');
+const { descendants, withEmbeds } = require('../src/scope');
 
 const scope = {
   allowed: new Set([100, 101, 102]),
@@ -188,4 +188,54 @@ test('descendants includes the seed and walks transitively', () => {
   const childrenOf = new Map([[1, [2, 3]], [3, [4]]]);
   const d = descendants(childrenOf, [1]);
   assert.deepStrictEqual([...d].sort((a, b) => a - b), [1, 2, 3, 4]);
+});
+
+// Graph for the embed cases: 1 is an included block with child 2, which
+// embeds 10 (child 11). 10's subtree lives elsewhere and was never included.
+// 20 embeds the excluded 30. 40 is a workspace block embedding 50.
+function embedFixture() {
+  const childrenOf = new Map([[1, [2]], [10, [11]], [11, [12]], [30, [31]], [50, [51]]]);
+  const allowed = new Set([1, 2, 20, 40]);
+  const outSet = new Set([30, 31]);
+  const wsSet = new Set([40]);
+  return { childrenOf, allowed, outSet, wsSet };
+}
+const sorted = (s) => [...s].sort((a, b) => a - b);
+
+test('an embed on an included block brings its source subtree into scope', () => {
+  const f = embedFixture();
+  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[2, 10]]);
+  assert.deepStrictEqual(sorted(f.allowed), [1, 2, 10, 11, 12, 20, 40]);
+});
+
+test('embeds chain: embedded content that embeds is followed too', () => {
+  const f = embedFixture();
+  f.childrenOf.set(60, [61]);
+  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[2, 10], [12, 60]]);
+  assert.ok(f.allowed.has(60) && f.allowed.has(61));
+});
+
+test('an embed never overrides an exclude — deny still wins', () => {
+  const f = embedFixture();
+  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[20, 30]]);
+  assert.ok(!f.allowed.has(30) && !f.allowed.has(31));
+});
+
+test('an excluded subtree inside an embedded source stays withheld', () => {
+  const f = embedFixture();
+  f.outSet.add(12);
+  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[2, 10]]);
+  assert.ok(f.allowed.has(11) && !f.allowed.has(12));
+});
+
+test('an embed authored inside the workspace does not widen scope', () => {
+  const f = embedFixture();
+  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[40, 50]]);
+  assert.ok(!f.allowed.has(50) && !f.allowed.has(51));
+});
+
+test('an embed on a withheld block does not widen scope', () => {
+  const f = embedFixture();
+  withEmbeds(f.childrenOf, f.allowed, f.outSet, f.wsSet, [[99, 10]]);
+  assert.ok(!f.allowed.has(10));
 });
