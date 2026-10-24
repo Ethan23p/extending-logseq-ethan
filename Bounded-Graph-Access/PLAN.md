@@ -20,6 +20,13 @@ discarded. Anything outside `allowed` is withheld; `excluded` says which of
 two reasons applies. The workspace is included in `allowed` so the agent can
 see what it has just written. Measured at ~1.9s fetch plus <1ms closure.
 
+**Embeds.** An embed is a block whose `:block/link` points at its source, and
+the CLI renders the source's subtree in place. Embedding on an included page is
+the user associating that content, so the source subtree joins `allowed`,
+transitively — `#private` still wins. Embeds whose host sits in the workspace
+are not followed: the agent writes there, and could otherwise embed its way to
+anything.
+
 Invalidated against `[:find (max ?t) :where [?b :block/updated-at ?t]]`,
 compared for **inequality** — a deletion lowers the max.
 
